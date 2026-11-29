@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/services/network_printer_service.dart';
 import '../../../../core/services/pos_device_service.dart';
 import '../../../../core/services/shop_profile_service.dart';
 import '../../../../core/theme/brand_palette.dart';
@@ -58,6 +59,7 @@ class ReceiptDialog extends StatefulWidget {
     this.shop,
     required this.onClose,
     this.allowPrint = false,
+    this.autoPrint = false,
     this.onPrinted,
   });
 
@@ -65,8 +67,11 @@ class ReceiptDialog extends StatefulWidget {
   final ShopEntity? shop;
   final VoidCallback onClose;
 
-  /// Cashiers confirm the sale only. Admin prints from the receipt queue.
+  /// When true, this device can print (LAN / built-in / Bluetooth).
   final bool allowPrint;
+
+  /// Print immediately after the shop profile loads (POS floor flow).
+  final bool autoPrint;
   final Future<void> Function()? onPrinted;
 
   @override
@@ -104,6 +109,12 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
           _shopError = 'Shop profile not found. Contact your administrator.';
         }
       });
+      if (shop != null && widget.allowPrint && widget.autoPrint) {
+        // Auto-print to LAN 80mm (same admin/H10S layout). Optional H10S button remains.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_printLan());
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -261,78 +272,70 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
     }
   }
 
-  Future<void> _printReceipt() async {
-    if (_isPrinting ||
-        _shopLoading ||
-        _resolvedShop == null ||
-        _shopError != null) {
-      if (_shopError != null && mounted) {
-        _showError(_shopError!);
-      }
+  bool get _canPrintNow =>
+      !_isPrinting &&
+      !_shopLoading &&
+      _resolvedShop != null &&
+      _shopError == null;
+
+  Future<void> _printLan() async {
+    if (!_canPrintNow) {
+      if (_shopError != null && mounted) _showError(_shopError!);
       return;
     }
     setState(() => _isPrinting = true);
     HapticFeedback.mediumImpact();
-
     try {
-      final paperMm = _resolvedShop?.receiptPaperMm == 80 ? 80 : 58;
-      final skipBuiltin =
-          _resolvedShop?.skipBuiltinPrinter == true || paperMm == 80;
-
-      if (!skipBuiltin && PosDeviceService.instance.hasBuiltInPrinter) {
-        try {
-          await ReceiptTicket.printH10S(_ticket);
-          if (widget.onPrinted != null) await widget.onPrinted!();
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Receipt printed on H10S.')),
-            );
-          }
-          return;
-        } catch (e) {
-          debugPrint('[Print] H10S: $e');
-        }
-      }
-
-      final btOk = await _ensureBluetoothConnected();
-      if (btOk) {
-        final bytes = await ReceiptTicket.buildBluetoothBytes(
-          _ticket,
-          paperMm: paperMm,
-        );
-        final ok = await PrintBluetoothThermal.writeBytes(bytes);
-        if (ok) {
-          if (widget.onPrinted != null) await widget.onPrinted!();
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  paperMm == 80
-                      ? 'Receipt printed on the 80mm Bluetooth printer.'
-                      : 'Receipt printed via Bluetooth.',
-                ),
-              ),
-            );
-          }
-          return;
-        }
-      }
-
-      if (widget.allowPrint) {
-        _showError('Print failed. The receipt stays in the queue.');
-        return;
-      }
-
-      final pdfBytes = await ReceiptTicket.buildPdf(_ticket);
-      final name = widget.sale.serialNumber.isNotEmpty
-          ? widget.sale.serialNumber
-          : widget.sale.id;
-      await Printing.layoutPdf(
-        onLayout: (_) async => pdfBytes,
-        name: 'Receipt_$name',
+      final paperMm = _resolvedShop?.receiptPaperMm == 58 ? 58 : 80;
+      final netHost =
+          NetworkPrinterService.resolveHost(_resolvedShop?.networkPrinterHost);
+      final netPort =
+          NetworkPrinterService.resolvePort(_resolvedShop?.networkPrinterPort);
+      final escPosBytes = await ReceiptTicket.buildBluetoothBytes(
+        _ticket,
+        paperMm: paperMm,
       );
+      await NetworkPrinterService.printBytes(
+        escPosBytes,
+        host: netHost,
+        port: netPort,
+      );
+      if (widget.onPrinted != null) await widget.onPrinted!();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Risiti imechapishwa LAN $netHost:$netPort')),
+        );
+      }
     } catch (e) {
-      _showError('Print failed: $e');
+      debugPrint('[Print] LAN: $e');
+      _showError('Chapisho la LAN limeshindikana: $e');
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
+    }
+  }
+
+  Future<void> _printH10S() async {
+    if (!_canPrintNow) {
+      if (_shopError != null && mounted) _showError(_shopError!);
+      return;
+    }
+    if (!PosDeviceService.instance.hasBuiltInPrinter) {
+      _showError('Kifaa hiki hakina printer ya ndani (H10S).');
+      return;
+    }
+    setState(() => _isPrinting = true);
+    HapticFeedback.mediumImpact();
+    try {
+      await ReceiptTicket.printH10S(_ticket);
+      if (widget.onPrinted != null) await widget.onPrinted!();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Risiti imechapishwa kwenye H10S')),
+        );
+      }
+    } catch (e) {
+      debugPrint('[Print] H10S: $e');
+      _showError('Chapisho la H10S limeshindikana: $e');
     } finally {
       if (mounted) setState(() => _isPrinting = false);
     }
@@ -540,11 +543,9 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
                   isConnectingPrinter: _isConnectingPrinter,
                   connectedPrinterName: _connectedPrinterName,
                   hasBuiltInPrinter: widget.allowPrint &&
-                      _resolvedShop?.skipBuiltinPrinter != true &&
-                      _resolvedShop?.receiptPaperMm != 80 &&
                       PosDeviceService.instance.hasBuiltInPrinter,
                   onConnectPrinter: _connectPrinter,
-                  onPrint: _printReceipt,
+                  onPrintH10S: _printH10S,
                   onShare: _sharePdf,
                   onClose: widget.onClose,
                 ),
@@ -660,7 +661,7 @@ class _ActionBar extends StatelessWidget {
     required this.connectedPrinterName,
     required this.hasBuiltInPrinter,
     required this.onConnectPrinter,
-    required this.onPrint,
+    required this.onPrintH10S,
     required this.onShare,
     required this.onClose,
   });
@@ -671,7 +672,7 @@ class _ActionBar extends StatelessWidget {
   final String? connectedPrinterName;
   final bool hasBuiltInPrinter;
   final VoidCallback onConnectPrinter;
-  final VoidCallback onPrint;
+  final VoidCallback onPrintH10S;
   final VoidCallback onShare;
   final VoidCallback onClose;
 
@@ -691,9 +692,20 @@ class _ActionBar extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                'Sale saved. The receipt is waiting for admin to print.',
+                'Sale saved.',
                 textAlign: TextAlign.center,
                 style: _ts(13, weight: FontWeight.w600),
+              ),
+            ),
+          if (allowPrint)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                isPrinting
+                    ? 'Inachapisha risiti kwenye LAN…'
+                    : 'Risiti inachapishwa moja kwa moja kwenye printer ya LAN.',
+                textAlign: TextAlign.center,
+                style: _ts(12, color: _C.inkMid, weight: FontWeight.w600),
               ),
             ),
           if (allowPrint && connectedPrinterName != null)
@@ -740,48 +752,42 @@ class _ActionBar extends StatelessWidget {
                 ),
               ),
             ),
-          if (allowPrint)
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: isPrinting ? null : onPrint,
-              icon: isPrinting
-                  ? SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: _C.ctaInk),
-                    )
-                  : Icon(Icons.print_rounded, size: 18, color: _C.ctaInk),
-              label: Text(isPrinting ? 'Printing…' : 'Print Receipt'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                backgroundColor: _C.cta,
-                foregroundColor: _C.ctaInk,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+          if (allowPrint && hasBuiltInPrinter)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: isPrinting ? null : onPrintH10S,
+                icon: Icon(Icons.phone_android_rounded,
+                    size: 18, color: _C.ctaInk),
+                label: const Text('Chapisha H10S'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  backgroundColor: _C.primary,
+                  foregroundColor: _C.ctaInk,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
               ),
             ),
-          ),
           if (allowPrint) const SizedBox(height: 10),
           Row(
             children: [
               if (allowPrint)
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: isPrinting ? null : onShare,
-                  icon: const Icon(Icons.share_rounded, size: 16),
-                  label: const Text('Share PDF'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    foregroundColor: _C.primary,
-                    side: BorderSide(color: _C.primaryOp(0.35)),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: isPrinting ? null : onShare,
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('Share PDF (si thermal)'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      foregroundColor: _C.primary,
+                      side: BorderSide(color: _C.primaryOp(0.35)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
                   ),
                 ),
-              ),
               if (allowPrint) const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(

@@ -1854,3 +1854,19 @@ body {
     display: block;
     font-size: 0.75rem;
 }
+
+/* Superadmin / supervisor fullscreen-friendly shells */
+body.superadmin-shell .sidebar {
+    width: 200px;
+}
+body.superadmin-shell .main-content {
+    margin-left: 200px;
+}
+body.superadmin-shell #superAdminDashboard {
+    min-height: calc(100vh - 80px);
+}
+@media (display-mode: standalone) {
+    body.superadmin-shell .top-navbar .btn-menu-toggle {
+        display: none;
+    }
+}

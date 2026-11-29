@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\DebtController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\CashflowController;
 use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\MillController;
 use App\Http\Controllers\Api\ReceiptPrintJobController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\PurchasePaymentController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Api\StaffController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\SupplierPaymentAllocateController;
 use App\Http\Controllers\Api\SupplierStatementController;
 use App\Http\Middleware\EnsureShopActive;
 use Illuminate\Support\Facades\Broadcast;
@@ -62,6 +64,7 @@ Route::middleware(['auth:sanctum', EnsureShopActive::class])->group(function () 
 
     Route::get('/debts', [DebtController::class, 'index']);
     Route::get('/debts/summary', [DebtController::class, 'summary']);
+    Route::get('/debts/statement', [DebtController::class, 'statement']);
     Route::post('/debts', [DebtController::class, 'store']);
     Route::get('/debts/{id}/payments', [DebtController::class, 'payments']);
     Route::post('/debts/{id}/payments', [DebtController::class, 'pay']);
@@ -81,6 +84,7 @@ Route::middleware(['auth:sanctum', EnsureShopActive::class])->group(function () 
     Route::post('/suppliers', [SupplierController::class, 'store']);
     Route::put('/suppliers/{id}', [SupplierController::class, 'update']);
     Route::delete('/suppliers/{id}', [SupplierController::class, 'destroy']);
+    Route::post('/suppliers/payments', [SupplierPaymentAllocateController::class, 'store']);
     Route::get('/suppliers/{id}/statement', [SupplierStatementController::class, 'show']);
     Route::get('/suppliers/{id}/statement.pdf', [SupplierStatementController::class, 'pdf']);
 
@@ -107,6 +111,23 @@ Route::middleware(['auth:sanctum', EnsureShopActive::class])->group(function () 
 
     Route::get('/settings', [SettingsController::class, 'show']);
     Route::put('/settings', [SettingsController::class, 'update']);
+
+    Route::get('/mill/dashboard', [MillController::class, 'dashboard']);
+    Route::get('/mill/intakes', [MillController::class, 'intakes']);
+    Route::post('/mill/intakes', [MillController::class, 'storeIntake']);
+    Route::get('/mill/batches', [MillController::class, 'batches']);
+    Route::post('/mill/batches', [MillController::class, 'storeBatch']);
+    Route::get('/mill/products', [MillController::class, 'products']);
+    Route::post('/mill/products/restock', [MillController::class, 'restock']);
+    Route::post('/mill/products/adjust', [MillController::class, 'adjustStockEndpoint']);
+    Route::get('/mill/stock-movements', [MillController::class, 'stockMovements']);
+    Route::get('/mill/buyers', [MillController::class, 'buyers']);
+    Route::post('/mill/buyers', [MillController::class, 'storeBuyer']);
+    Route::put('/mill/buyers/{id}', [MillController::class, 'updateBuyer']);
+    Route::get('/mill/debts', [MillController::class, 'debts']);
+    Route::post('/mill/debts/{id}/pay', [MillController::class, 'payDebt']);
+    Route::get('/mill/pack-sales', [MillController::class, 'packSales']);
+    Route::post('/mill/pack-sales', [MillController::class, 'storePackSale']);
 
     Route::get('/subscriptions', [SubscriptionController::class, 'index']);
     Route::get('/subscription-payments', [SubscriptionController::class, 'payments']);

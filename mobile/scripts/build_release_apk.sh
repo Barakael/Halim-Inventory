@@ -12,9 +12,10 @@ if [[ "$API_BASE_URL" != *"/api" && "$API_BASE_URL" != *"/api/" ]]; then
   API_BASE_URL="${API_BASE_URL%/}/api"
 fi
 
-echo "Building release APK with API_BASE_URL=$API_BASE_URL"
+echo "Building release APK (armeabi-v7a) with API_BASE_URL=$API_BASE_URL"
 flutter pub get
 flutter build apk --release \
+  --target-platform android-arm \
   --dart-define="API_BASE_URL=$API_BASE_URL"
 
 OUT="build/app/outputs/flutter-apk/app-release.apk"

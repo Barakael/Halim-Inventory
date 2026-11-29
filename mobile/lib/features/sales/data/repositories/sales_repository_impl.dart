@@ -72,6 +72,8 @@ class SalesRepositoryImpl implements SalesRepository {
         'manual_discount_amount': raw['manual_discount_amount'],
       if (raw['debt_note'] != null) 'debt_note': raw['debt_note'],
       if (raw['debt_due_date'] != null) 'debt_due_date': raw['debt_due_date'],
+      if (raw['credit_days'] != null || raw['creditDays'] != null)
+        'credit_days': raw['credit_days'] ?? raw['creditDays'],
       if (raw['client_sale_id'] != null || raw['clientSaleId'] != null)
         'client_sale_id': raw['client_sale_id'] ?? raw['clientSaleId'],
     };

@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HASLIM GROUP - Login</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0d6efd">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="HASLIM">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <link href="/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link href="/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <style>
@@ -196,6 +202,20 @@
     </div>
     
     <script>
+        (function showSessionExpiredBanner() {
+            const params = new URLSearchParams(window.location.search);
+            const reason = params.get('reason');
+            const alertContainer = document.getElementById('alert-container');
+            if (!alertContainer) return;
+            if (reason === 'session-expired') {
+                alertContainer.innerHTML = `
+                    <div class="alert alert-warning">
+                        <i class="bi bi-clock-history me-2"></i>Muda wa kuingia umeisha. Tafadhali ingia tena.
+                    </div>
+                `;
+            }
+        })();
+
         document.getElementById('loginForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             
@@ -258,6 +278,9 @@
                 spinner.classList.add('d-none');
             }
         });
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+        }
     </script>
 </body>
 </html>

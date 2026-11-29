@@ -39,6 +39,8 @@ class SettingsController extends Controller
             ],
             'receipt_paper_mm' => 'sometimes|integer|in:58,80',
             'skip_builtin_printer' => 'sometimes|boolean',
+            'network_printer_host' => 'nullable|string|max:64',
+            'network_printer_port' => 'nullable|integer|min:1|max:65535',
             'receipt_footer' => 'nullable|string|max:500',
         ]);
 

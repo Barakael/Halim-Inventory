@@ -7,8 +7,8 @@ import 'package:pos_printer_helper/pos_printer_helper.dart';
 
 import 'receipt_content.dart';
 
-/// 58mm shop ticket — PDF for share, native tables for H10S,
-/// ESC/POS columns for Bluetooth. Never space-pads proportional fonts.
+/// Thermal ticket aligned with admin dashboard HTML receipt
+/// (`renderSaleReceiptHtml` — Swahili 80mm layout).
 class ReceiptTicket {
   ReceiptTicket._();
 
@@ -21,48 +21,52 @@ class ReceiptTicket {
     marginBottom: 8 * PdfPageFormat.mm,
   );
 
-  static Future<Uint8List> buildPdf(ReceiptContent c) async {
+  static const _roll80 = PdfPageFormat(
+    80 * PdfPageFormat.mm,
+    double.infinity,
+    marginLeft: 3 * PdfPageFormat.mm,
+    marginRight: 4 * PdfPageFormat.mm,
+    marginTop: 2 * PdfPageFormat.mm,
+    marginBottom: 6 * PdfPageFormat.mm,
+  );
+
+  static Future<Uint8List> buildPdf(
+    ReceiptContent c, {
+    int paperMm = 80,
+  }) async {
     final doc = pw.Document();
     const ink = PdfColors.black;
-    const muted = PdfColor.fromInt(0xFF444444);
 
-    pw.TextStyle body([double size = 8]) => pw.TextStyle(
+    pw.TextStyle body([double size = 10]) => pw.TextStyle(
           fontSize: size,
           color: ink,
+          fontWeight: pw.FontWeight.bold,
           lineSpacing: 1.15,
         );
-    pw.TextStyle bold([double size = 8]) => pw.TextStyle(
+    pw.TextStyle heavy([double size = 12]) => pw.TextStyle(
           fontSize: size,
           fontWeight: pw.FontWeight.bold,
           color: ink,
-          lineSpacing: 1.15,
+          lineSpacing: 1.1,
         );
 
-    pw.Widget rule({bool heavy = false}) => pw.Container(
-          margin: const pw.EdgeInsets.symmetric(vertical: 4),
-          height: heavy ? 1.4 : 0.5,
+    pw.Widget rule({bool heavyLine = false}) => pw.Container(
+          margin: const pw.EdgeInsets.symmetric(vertical: 3),
+          height: heavyLine ? 1.6 : 0.9,
           color: ink,
         );
 
-    pw.Widget kv(ReceiptKv row, {bool emphasize = false}) => pw.Padding(
-          padding: const pw.EdgeInsets.only(bottom: 1.5),
+    pw.Widget kv(String label, String value) => pw.Padding(
+          padding: const pw.EdgeInsets.only(bottom: 1),
           child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
+              pw.Text('$label:', style: body(10)),
+              pw.SizedBox(width: 6),
               pw.Expanded(
-                flex: 5,
                 child: pw.Text(
-                  row.label,
-                  style: emphasize ? bold(8) : body(8).copyWith(color: muted),
-                ),
-              ),
-              pw.SizedBox(width: 4),
-              pw.Expanded(
-                flex: 6,
-                child: pw.Text(
-                  row.value,
+                  value,
                   textAlign: pw.TextAlign.right,
-                  style: emphasize ? bold(8.5) : body(8),
+                  style: heavy(10),
                 ),
               ),
             ],
@@ -74,45 +78,29 @@ class ReceiptTicket {
           child: pw.Text(text, textAlign: pw.TextAlign.center, style: style),
         );
 
+    final format = paperMm == 80 ? _roll80 : _roll58;
+
     doc.addPage(
       pw.Page(
-        pageFormat: _roll58,
+        pageFormat: format,
         build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            centered('RECEIPT', bold(7.5)),
-            rule(heavy: true),
-            if (c.shopName.isNotEmpty) ...[
-              centered(c.shopName, bold(12)),
-              pw.SizedBox(height: 2),
-            ],
-            ...c.letterhead.map((line) => centered(line, body(8))),
-            if (c.shopFacts.isNotEmpty) ...[
-              pw.SizedBox(height: 6),
-              ...c.shopFacts.map(kv),
-            ],
-            rule(),
-            ...c.identifiers.map(kv),
-            if (c.customer.isNotEmpty) ...[
-              rule(),
-              centered('CUSTOMER', bold(8)),
-              pw.SizedBox(height: 2),
-              ...c.customer.map(kv),
-            ],
-            rule(heavy: true),
-            pw.Row(
-              children: [
-                pw.SizedBox(
-                  width: 28,
-                  child: pw.Text('QTY', style: bold(7.5)),
-                ),
-                pw.Expanded(child: pw.Text('DESCRIPTION', style: bold(7.5))),
-                pw.Text('AMOUNT', style: bold(7.5)),
-              ],
+            if (c.shopName.isNotEmpty) centered(c.shopName, heavy(14)),
+            ...c.letterhead.map((line) => centered(line, body(10))),
+            ...c.shopFacts.map(
+              (row) => centered('${row.label}: ${row.value}', body(10)),
             ),
+            rule(heavyLine: true),
+            centered('RISITI', heavy(11)),
+            rule(heavyLine: true),
+            ...c.identifiers.map((row) => kv(row.label, row.value)),
+            if (c.cashierName.isNotEmpty) kv('Muuzaji', c.cashierName),
+            rule(),
+            centered('Bidhaa Zilizonunuliwa', heavy(10)),
             rule(),
             if (c.items.isEmpty)
-              centered('(No line items)', body(8))
+              centered('Hakuna bidhaa', body(10))
             else
               ...c.items.map(
                 (item) => pw.Padding(
@@ -120,40 +108,35 @@ class ReceiptTicket {
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
+                      pw.Text(item.name, style: heavy(11)),
                       pw.Row(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          pw.SizedBox(
-                            width: 28,
-                            child: pw.Text(item.qty, style: body(8)),
-                          ),
                           pw.Expanded(
-                            child: pw.Text(item.name, style: body(8)),
+                            child: pw.Text(
+                              '${item.qty} x ${item.unitPrice}',
+                              style: body(10),
+                            ),
                           ),
-                          pw.SizedBox(width: 4),
-                          pw.Text(item.amount, style: bold(8)),
+                          pw.Text(item.amount, style: heavy(10)),
                         ],
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.only(left: 28, top: 1),
-                        child: pw.Text(
-                          '@ ${item.unitPrice}',
-                          style: body(7).copyWith(color: muted),
-                        ),
                       ),
                     ],
                   ),
                 ),
               ),
             rule(),
-            ...c.totals.map(kv),
-            rule(heavy: true),
-            kv(ReceiptKv('TOTAL', c.grandTotal), emphasize: true),
+            ...c.totals.map((row) => kv(row.label, row.value)),
+            rule(heavyLine: true),
+            centered('Jumla ya Kulipa', body(10)),
+            centered(c.grandTotal, heavy(16)),
+            rule(heavyLine: true),
+            if (c.isCredit && c.creditBalance.isNotEmpty)
+              kv('Mkopo Baki', c.creditBalance),
+            centered('Njia ya Malipo:', body(10)),
+            centered(c.paymentMethodLabel, heavy(12)),
+            if (c.isCredit) centered('MAUZO YA MKOPO', heavy(10)),
             rule(),
-            ...c.payment.map(kv),
-            rule(),
-            centered('Thank you', bold(7.5)),
-            centered('Welcome again to KASI-MPYA', body(7)),
+            centered(c.footer, heavy(11)),
           ],
         ),
       ),
@@ -162,6 +145,7 @@ class ReceiptTicket {
     return doc.save();
   }
 
+  /// Built-in H10S printer — same Swahili admin layout as ESC/POS / PDF.
   static Future<void> printH10S(ReceiptContent c) async {
     Future<void> center(String text, {double size = 20, bool bold = false}) async {
       await PosPrinterPlugin.setAlign(Alignments.center);
@@ -176,7 +160,7 @@ class ReceiptTicket {
     Future<void> kv(String label, String value, {bool bold = false}) async {
       await PosPrinterPlugin.setAlign(Alignments.left);
       await PosPrinterPlugin.printTable(
-        [label, value],
+        ['$label:', value],
         [1, 1],
         [0, 2],
         bold ? 22 : 20,
@@ -184,57 +168,47 @@ class ReceiptTicket {
     }
 
     Future<void> rule({bool heavy = false}) async {
-      await center(heavy ? '================================' : '--------------------------------', size: 18);
+      await center(
+        heavy ? '================================' : '--------------------------------',
+        size: 18,
+      );
     }
 
     await PosPrinterPlugin.start();
 
-    await center('RECEIPT', size: 18, bold: true);
-    await rule(heavy: true);
     if (c.shopName.isNotEmpty) {
       await center(c.shopName, size: 28, bold: true);
     }
     for (final line in c.letterhead) {
       await center(line, size: 20);
     }
-    if (c.shopFacts.isNotEmpty) {
-      await PosPrinterPlugin.feedPaper(1);
-      for (final row in c.shopFacts) {
-        await kv(row.label, row.value);
-      }
+    for (final row in c.shopFacts) {
+      await center('${row.label}: ${row.value}', size: 20);
     }
-    await rule();
+    await rule(heavy: true);
+    await center('RISITI', size: 22, bold: true);
+    await rule(heavy: true);
     for (final row in c.identifiers) {
       await kv(row.label, row.value);
     }
-    if (c.customer.isNotEmpty) {
-      await rule();
-      await center('CUSTOMER', size: 20, bold: true);
-      for (final row in c.customer) {
-        await kv(row.label, row.value);
-      }
+    if (c.cashierName.isNotEmpty) {
+      await kv('Muuzaji', c.cashierName);
     }
-    await rule(heavy: true);
-    await PosPrinterPlugin.setAlign(Alignments.left);
-    await PosPrinterPlugin.printTable(
-      ['QTY', 'ITEM', 'AMOUNT'],
-      [1, 3, 2],
-      [0, 0, 2],
-      20,
-    );
+    await rule();
+    await center('Bidhaa Zilizonunuliwa', size: 20, bold: true);
     await rule();
     if (c.items.isEmpty) {
-      await center('(No line items)', size: 20);
+      await center('Hakuna bidhaa', size: 20);
     } else {
       for (final item in c.items) {
+        await left(item.name, size: 22, bold: true);
         await PosPrinterPlugin.setAlign(Alignments.left);
         await PosPrinterPlugin.printTable(
-          [item.qty, _clip(item.name, 18), item.amount],
-          [1, 3, 2],
-          [0, 0, 2],
-          22,
+          ['${item.qty} x ${item.unitPrice}', item.amount],
+          [1, 1],
+          [0, 2],
+          20,
         );
-        await left('     @ ${item.unitPrice}', size: 18);
       }
     }
     await rule();
@@ -242,14 +216,19 @@ class ReceiptTicket {
       await kv(row.label, row.value);
     }
     await rule(heavy: true);
-    await kv('TOTAL', c.grandTotal, bold: true);
-    await rule();
-    for (final row in c.payment) {
-      await kv(row.label, row.value);
+    await center('Jumla ya Kulipa', size: 20, bold: true);
+    await center(c.grandTotal, size: 28, bold: true);
+    await rule(heavy: true);
+    if (c.isCredit && c.creditBalance.isNotEmpty) {
+      await kv('Mkopo Baki', c.creditBalance, bold: true);
+    }
+    await center('Njia ya Malipo:', size: 20);
+    await center(c.paymentMethodLabel, size: 22, bold: true);
+    if (c.isCredit) {
+      await center('MAUZO YA MKOPO', size: 20, bold: true);
     }
     await rule();
-    await center('Thank you', size: 18, bold: true);
-    await center('Welcome again to KASI-MPYA', size: 18);
+    await center(c.footer, size: 20, bold: true);
 
     await PosPrinterPlugin.feedPaper(4);
     try {
@@ -258,87 +237,85 @@ class ReceiptTicket {
     await PosPrinterPlugin.release();
   }
 
+  /// ESC/POS for LAN 80mm — same sections/order as admin HTML + H10S.
   static Future<List<int>> buildBluetoothBytes(
     ReceiptContent c, {
-    int paperMm = 58,
+    int paperMm = 80,
   }) async {
     final profile = await CapabilityProfile.load();
     final generator = Generator(
-      paperMm == 80 ? PaperSize.mm80 : PaperSize.mm58,
+      paperMm == 58 ? PaperSize.mm58 : PaperSize.mm80,
       profile,
     );
     final bytes = <int>[];
 
-    const left = PosStyles(align: PosAlign.left);
-    const right = PosStyles(align: PosAlign.right);
-    const center = PosStyles(align: PosAlign.center);
-    const centerBold = PosStyles(align: PosAlign.center, bold: true);
-    const leftBold = PosStyles(align: PosAlign.left, bold: true);
-    const rightBold = PosStyles(align: PosAlign.right, bold: true);
+    const left = PosStyles(align: PosAlign.left, bold: true);
+    const right = PosStyles(align: PosAlign.right, bold: true);
+    const center = PosStyles(align: PosAlign.center, bold: true);
+    const centerTitle = PosStyles(
+      align: PosAlign.center,
+      bold: true,
+      height: PosTextSize.size2,
+      width: PosTextSize.size2,
+    );
+    const centerStrong = PosStyles(
+      align: PosAlign.center,
+      bold: true,
+      height: PosTextSize.size2,
+      width: PosTextSize.size1,
+    );
 
-    List<int> kv(String label, String value, {bool bold = false}) =>
-        generator.row([
-          PosColumn(
-            text: _ascii(label),
-            width: 6,
-            styles: bold ? leftBold : left,
-          ),
-          PosColumn(
-            text: _ascii(value),
-            width: 6,
-            styles: bold ? rightBold : right,
-          ),
+    List<int> kv(String label, String value) => generator.row([
+          PosColumn(text: _esc('$label:'), width: 5, styles: left),
+          PosColumn(text: _esc(value), width: 7, styles: right),
         ]);
 
     bytes.addAll(generator.reset());
-    bytes.addAll(generator.text(
-      'RECEIPT',
-      styles: centerBold,
-    ));
-    bytes.addAll(generator.hr(ch: '='));
+    // Prefer CP437-safe Latin so ZJ80 LAN matches readable admin slip.
+    try {
+      bytes.addAll(generator.setGlobalCodeTable('CP437'));
+    } catch (_) {}
+
     if (c.shopName.isNotEmpty) {
-      bytes.addAll(generator.text(_ascii(c.shopName), styles: centerBold));
+      bytes.addAll(generator.text(_esc(c.shopName), styles: centerTitle));
     }
     for (final line in c.letterhead) {
-      bytes.addAll(generator.text(_ascii(line), styles: center));
+      bytes.addAll(generator.text(_esc(line), styles: center));
     }
-    if (c.shopFacts.isNotEmpty) {
-      bytes.addAll(generator.feed(1));
-      for (final row in c.shopFacts) {
-        bytes.addAll(kv(row.label, row.value));
-      }
+    for (final row in c.shopFacts) {
+      bytes.addAll(generator.text(
+        _esc('${row.label}: ${row.value}'),
+        styles: center,
+      ));
     }
-    bytes.addAll(generator.hr());
+    bytes.addAll(generator.hr(ch: '='));
+    bytes.addAll(generator.text('RISITI', styles: centerStrong));
+    bytes.addAll(generator.hr(ch: '='));
     for (final row in c.identifiers) {
       bytes.addAll(kv(row.label, row.value));
     }
-    if (c.customer.isNotEmpty) {
-      bytes.addAll(generator.hr());
-      bytes.addAll(generator.text('CUSTOMER', styles: centerBold));
-      for (final row in c.customer) {
-        bytes.addAll(kv(row.label, row.value));
-      }
+    if (c.cashierName.isNotEmpty) {
+      bytes.addAll(kv('Muuzaji', c.cashierName));
     }
-    bytes.addAll(generator.hr(ch: '='));
-    bytes.addAll(generator.row([
-      PosColumn(text: 'QTY', width: 2, styles: leftBold),
-      PosColumn(text: 'ITEM', width: 6, styles: leftBold),
-      PosColumn(text: 'AMOUNT', width: 4, styles: rightBold),
-    ]));
+    bytes.addAll(generator.hr());
+    bytes.addAll(generator.text(
+      _esc('Bidhaa Zilizonunuliwa'),
+      styles: center,
+    ));
     bytes.addAll(generator.hr());
     if (c.items.isEmpty) {
-      bytes.addAll(generator.text('(No line items)', styles: center));
+      bytes.addAll(generator.text('Hakuna bidhaa', styles: center));
     } else {
       for (final item in c.items) {
+        bytes.addAll(generator.text(_esc(item.name), styles: left));
         bytes.addAll(generator.row([
-          PosColumn(text: _ascii(item.qty), width: 2, styles: left),
-          PosColumn(text: _ascii(_clip(item.name, 16)), width: 6, styles: left),
-          PosColumn(text: _ascii(item.amount), width: 4, styles: rightBold),
+          PosColumn(
+            text: _esc('${item.qty} x ${item.unitPrice}'),
+            width: 7,
+            styles: left,
+          ),
+          PosColumn(text: _esc(item.amount), width: 5, styles: right),
         ]));
-        bytes.addAll(generator.text(
-          '  @ ${_ascii(item.unitPrice)}',
-          styles: left,
-        ));
       }
     }
     bytes.addAll(generator.hr());
@@ -346,37 +323,36 @@ class ReceiptTicket {
       bytes.addAll(kv(row.label, row.value));
     }
     bytes.addAll(generator.hr(ch: '='));
-    bytes.addAll(kv('TOTAL', c.grandTotal, bold: true));
-    bytes.addAll(generator.hr());
-    for (final row in c.payment) {
-      bytes.addAll(kv(row.label, row.value));
+    bytes.addAll(generator.text('Jumla ya Kulipa', styles: center));
+    bytes.addAll(generator.text(_esc(c.grandTotal), styles: centerTitle));
+    bytes.addAll(generator.hr(ch: '='));
+    if (c.isCredit && c.creditBalance.isNotEmpty) {
+      bytes.addAll(kv('Mkopo Baki', c.creditBalance));
+    }
+    bytes.addAll(generator.text('Njia ya Malipo:', styles: center));
+    bytes.addAll(generator.text(
+      _esc(c.paymentMethodLabel),
+      styles: centerStrong,
+    ));
+    if (c.isCredit) {
+      bytes.addAll(generator.text('MAUZO YA MKOPO', styles: centerStrong));
     }
     bytes.addAll(generator.hr());
-    bytes.addAll(generator.text(
-      'Thank you',
-      styles: centerBold,
-    ));
-    bytes.addAll(generator.text(
-      'Welcome again to KASI-MPYA',
-      styles: center,
-    ));
+    bytes.addAll(generator.text(_esc(c.footer), styles: centerStrong));
     bytes.addAll(generator.feed(3));
     bytes.addAll(generator.cut());
     return bytes;
   }
 
-  static String _clip(String value, int max) {
-    final t = value.trim();
-    if (t.length <= max) return t;
-    return '${t.substring(0, max - 3)}...';
-  }
-
-  static String _ascii(String value) => value
+  /// Strip/normalize characters that break CP437 thermal printers.
+  static String _esc(String value) => value
       .replaceAll('…', '...')
       .replaceAll('—', '-')
       .replaceAll('–', '-')
       .replaceAll('’', "'")
       .replaceAll('‘', "'")
       .replaceAll('“', '"')
-      .replaceAll('”', '"');
+      .replaceAll('”', '"')
+      .replaceAll('⚠', '')
+      .replaceAll(RegExp(r'[^\x09\x0A\x0D\x20-\x7E]'), '');
 }

@@ -11,6 +11,7 @@ use App\Models\ReceiptPrintJob;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockMovement;
+use App\Support\CreditDays;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -97,6 +98,8 @@ class SaleController extends Controller
             'manual_discount_amount' => 'nullable|numeric',
             'apply_loyalty_discount' => 'nullable|boolean',
             'client_sale_id' => 'nullable|string|max:100',
+            'credit_days' => 'nullable|integer|in:7,10',
+            'debt_due_date' => 'nullable|date',
         ]);
 
         $user = $request->user();
@@ -293,6 +296,14 @@ class SaleController extends Controller
                     $debtNote = $isCredit
                         ? 'POS sale '.$serial
                         : 'Partial pay on POS sale '.$serial;
+                    $creditDays = isset($data['credit_days'])
+                        ? (int) $data['credit_days']
+                        : null;
+                    $creditDays = CreditDays::requireForCredit($creditDays);
+                    $dueDate = CreditDays::resolveDueDate(
+                        $creditDays,
+                        $data['debt_due_date'] ?? null,
+                    );
                     CustomerDebt::firstOrCreate(
                         ['sale_id' => $sale->id],
                         [
@@ -302,6 +313,7 @@ class SaleController extends Controller
                             'amount_paid' => 0,
                             'status' => 'open',
                             'note' => $debtNote,
+                            'due_date' => $dueDate,
                         ]
                     );
                     CustomerDebt::recomputeOpenBalance($customer->fresh());

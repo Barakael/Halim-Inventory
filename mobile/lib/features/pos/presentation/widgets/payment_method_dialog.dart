@@ -20,6 +20,7 @@ class PaymentSelection {
     this.discountAmount = 0,
     this.payableTotal,
     this.discountMode = 'loyalty',
+    this.creditDays,
   });
 
   final String method;
@@ -36,6 +37,8 @@ class PaymentSelection {
   final double? payableTotal;
   /// loyalty | percent | amount | none
   final String discountMode;
+  /// 7 or 10 when this sale creates customer debt.
+  final int? creditDays;
 }
 
 class _C {
@@ -117,6 +120,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
   CustomerEntity? _selectedCustomer;
   bool _loadingCustomers = true;
   bool _showPicker = false;
+  int _creditDays = 7;
 
   /// loyalty | percent | amount | none
   String _discountMode = 'none';
@@ -378,6 +382,15 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
       return;
     }
 
+    if (creditRemainder > 0.009 &&
+        _creditDays != 7 &&
+        _creditDays != 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chagua siku 7 au 10 za deni')),
+      );
+      return;
+    }
+
     FocusScope.of(context).unfocus();
     final t = context.t;
     final methodLabel = switch (_selected!) {
@@ -415,6 +428,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
                 emphasize: true,
               ),
               _ConfirmRow(t.customerName, customerLabel),
+              _ConfirmRow('Siku za deni', '$_creditDays'),
             ],
             if (_changeDue > 0.009)
               _ConfirmRow(
@@ -453,6 +467,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
       discountAmount: _discountAmount,
       payableTotal: due,
       discountMode: _discountMode,
+      creditDays: creditRemainder > 0.009 ? _creditDays : null,
     ));
   }
 
@@ -951,6 +966,45 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
             selected: _selected == 'credit',
             onTap: () => _select('credit'),
           ),
+          if (_needsCustomerForBalance) ...[
+            const SizedBox(height: 14),
+            Text('SIKU ZA DENI',
+                style: _ts(11,
+                    color: _C.inkMid,
+                    weight: FontWeight.w700,
+                    letterSpacing: 0.4)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final days in const [7, 10]) ...[
+                  if (days == 10) const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => setState(() => _creditDays = days),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: _creditDays == days
+                            ? _C.primary.withValues(alpha: 0.12)
+                            : null,
+                        side: BorderSide(
+                          color: _creditDays == days ? _C.primary : _C.border,
+                          width: _creditDays == days ? 2 : 1,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: Text(
+                        'Siku $days',
+                        style: _ts(14,
+                            weight: FontWeight.w700,
+                            color: _creditDays == days
+                                ? _C.primary
+                                : _C.inkMid),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     );

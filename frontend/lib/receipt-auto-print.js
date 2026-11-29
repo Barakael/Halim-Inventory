@@ -5,6 +5,7 @@
  */
 const crypto = require('crypto');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -316,6 +317,39 @@ async function writeWindowsPrinter(bytes) {
     }
 }
 
+/** ESC/POS raw TCP (JetDirect) — e.g. ZJ80UEB on LAN :9100 */
+function writeNetwork(bytes) {
+    const host = (process.env.RECEIPT_PRINTER_HOST || '192.168.10.222').trim();
+    const port = Number.parseInt(process.env.RECEIPT_PRINTER_PORT || '9100', 10);
+    return new Promise((resolve, reject) => {
+        const socket = net.connect({ host, port }, () => {
+            socket.end(bytes, () => {
+                resolve(`Network ${host}:${port} ${bytes.length} bytes`);
+            });
+        });
+        socket.setTimeout(15000);
+        socket.on('timeout', () => {
+            socket.destroy();
+            reject(new Error(`Network printer timeout ${host}:${port}`));
+        });
+        socket.on('error', reject);
+    });
+}
+
+/** macOS/Linux CUPS queue (e.g. ZJ80UEB_LAN) — raw bytes via lp */
+async function writeCups(bytes) {
+    const printer = (process.env.RECEIPT_PRINTER || 'ZJ80UEB_LAN').trim();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haslim-cups-'));
+    const binPath = path.join(dir, 'receipt.bin');
+    fs.writeFileSync(binPath, bytes);
+    try {
+        await execFileAsync('lp', ['-d', printer, '-o', 'raw', binPath], { timeout: 30000 });
+        return `CUPS ${printer} ${bytes.length} bytes`;
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
+
 function resolveTransport() {
     const configured = (process.env.RECEIPT_TRANSPORT || '').trim().toLowerCase();
     if (configured) return configured;
@@ -344,6 +378,8 @@ async function sendToPrinter(pdfPath) {
     const transport = resolveTransport();
     if (transport === 'bluetooth') return writeBluetooth(raster);
     if (transport === 'windows') return writeWindowsPrinter(raster);
+    if (transport === 'network') return writeNetwork(raster);
+    if (transport === 'cups') return writeCups(raster);
     return writeUsb(raster);
 }
 
@@ -358,6 +394,14 @@ function transportLabel() {
     }
     if (transport === 'windows') {
         return `Windows ${process.env.RECEIPT_PRINTER || 'POS80'}`;
+    }
+    if (transport === 'network') {
+        const host = (process.env.RECEIPT_PRINTER_HOST || '192.168.10.222').trim();
+        const port = process.env.RECEIPT_PRINTER_PORT || '9100';
+        return `Network ${host}:${port}`;
+    }
+    if (transport === 'cups') {
+        return `CUPS ${process.env.RECEIPT_PRINTER || 'ZJ80UEB_LAN'}`;
     }
     return 'POS80 USB';
 }
@@ -471,6 +515,39 @@ function mountReceiptPrintHook(app) {
         res.status(202).json({ accepted: true });
         console.log(`[receipt-print] sale ${req.body.sale_id ?? '?'} → job ${jobId}`);
         schedulePrint(jobId);
+    });
+
+    /** Smoke-test LAN/CUPS printer without a sale job. */
+    app.post('/hooks/receipt-print-test', async (req, res) => {
+        if (!autoPrintEnabled()) {
+            return res.status(503).json({ message: 'Receipt printing is off on this computer' });
+        }
+        const header = req.get('authorization') || '';
+        if (!secretMatches(header.startsWith('Bearer ') ? header.slice(7) : '')) {
+            return res.status(401).json({ message: 'Not allowed' });
+        }
+        try {
+            const line = `Haslim test ${new Date().toISOString()}`;
+            const bytes = Buffer.concat([
+                Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01]),
+                Buffer.from('HASLIM RECEIPT TEST\n'),
+                Buffer.from([0x1b, 0x61, 0x00]),
+                Buffer.from(`${transportLabel()}\n${line}\n\n\n`),
+                Buffer.from([0x1d, 0x56, 0x00]),
+            ]);
+            const transport = resolveTransport();
+            let sent;
+            if (transport === 'network') sent = await writeNetwork(bytes);
+            else if (transport === 'cups') sent = await writeCups(bytes);
+            else if (transport === 'bluetooth') sent = await writeBluetooth(bytes);
+            else if (transport === 'windows') sent = await writeWindowsPrinter(bytes);
+            else sent = await writeUsb(bytes);
+            console.log(`[receipt-print] test OK: ${sent}`);
+            return res.json({ ok: true, transport: transportLabel(), sent });
+        } catch (err) {
+            console.error(`[receipt-print] test failed: ${err.message}`);
+            return res.status(500).json({ ok: false, message: err.message });
+        }
     });
 }
 

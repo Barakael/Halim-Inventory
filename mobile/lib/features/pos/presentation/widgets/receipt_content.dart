@@ -24,7 +24,7 @@ class ReceiptItemLine {
   final String amount;
 }
 
-/// Shop receipt used for preview, PDF, H10S, and Bluetooth.
+/// Shop receipt aligned with admin dashboard HTML (`renderSaleReceiptHtml`).
 class ReceiptContent {
   const ReceiptContent({
     required this.shopName,
@@ -37,6 +37,11 @@ class ReceiptContent {
     required this.grandTotal,
     required this.payment,
     required this.receiptNo,
+    this.cashierName = '',
+    this.paymentMethodLabel = '',
+    this.isCredit = false,
+    this.creditBalance = '',
+    this.footer = 'Karibu sana Kasi mpya',
   });
 
   final String shopName;
@@ -49,98 +54,87 @@ class ReceiptContent {
   final String grandTotal;
   final List<ReceiptKv> payment;
   final String receiptNo;
+  final String cashierName;
+  final String paymentMethodLabel;
+  final bool isCredit;
+  final String creditBalance;
+  final String footer;
 
   factory ReceiptContent.from({
     required SaleEntity sale,
     required ShopEntity shop,
   }) {
-    final dec = CurrencyFormatter.formatTraDecimal;
+    // Same number style as admin `renderSaleReceiptHtml` (en-US locale).
+    final amt = CurrencyFormatter.formatReceiptAmount;
     final receiptNo =
         sale.serialNumber.isNotEmpty ? sale.serialNumber : 'RCP-${sale.id}';
     final when = sale.createdAt.toLocal();
+    final dateStr =
+        '${DateFormat('dd/MM/yyyy').format(when)} ${DateFormat('HH:mm').format(when)}';
 
     final method = sale.paymentMethod.toLowerCase().trim();
     final isCredit = method == 'credit' || method.contains('deni');
-    final isCashLike = !isCredit &&
-        (method == 'cash' ||
-            method.contains('mobile') ||
-            method == 'bank' ||
-            method == 'card' ||
-            method.isEmpty);
-    final received = isCredit ? 0.0 : sale.amountTendered.clamp(0.0, double.infinity);
-    final creditRemainder =
-        isCredit ? sale.total : (sale.total - received).clamp(0.0, sale.total);
-    final change = sale.cashChange > 0
-        ? sale.cashChange
-        : (received - sale.total).clamp(0.0, double.infinity);
+    final paid = isCredit ? 0.0 : sale.amountTendered.clamp(0.0, double.infinity);
+    final creditRemainder = isCredit
+        ? sale.total
+        : (sale.total - paid).clamp(0.0, sale.total);
 
+    // Admin slip always brands as HASLIM GROUP (+ address / phones).
     final letterhead = <String>[];
     if (!_blank(shop.address)) letterhead.add(shop.address.trim());
-    if (!_blank(shop.location)) letterhead.add(shop.location.trim());
 
     final tel = !_blank(shop.mobile)
-        ? shop.mobile
-        : (!_blank(shop.phone) ? shop.phone : null);
+        ? shop.mobile!.trim()
+        : (!_blank(shop.phone) ? shop.phone.trim() : '+255717580918');
 
     final shopFacts = <ReceiptKv>[
-      if (!_blank(tel)) ReceiptKv('TEL', tel!),
+      ReceiptKv('Tel', tel),
+      const ReceiptKv('Tel', '+255676677747'),
     ];
+
+    final customerName = !_blank(sale.customerName) ? sale.customerName!.trim() : null;
 
     final identifiers = <ReceiptKv>[
-      ReceiptKv('RECEIPT', receiptNo),
-      ReceiptKv(
-        'DATE',
-        '${DateFormat('dd/MM/yyyy').format(when)}  '
-        '${DateFormat('HH:mm:ss').format(when)}',
-      ),
-    ];
-
-    final customer = <ReceiptKv>[
-      if (!_blank(sale.customerName)) ReceiptKv('Name', sale.customerName!),
-      if (!_blank(sale.customerPhone)) ReceiptKv('Mobile', sale.customerPhone!),
-      if (!_blank(sale.customerAddress))
-        ReceiptKv('Address', sale.customerAddress!),
+      ReceiptKv('Namba', receiptNo),
+      ReceiptKv('Tarehe', dateStr),
+      if (customerName != null) ReceiptKv('Mteja', customerName),
     ];
 
     final items = sale.items
         .map(
           (item) => ReceiptItemLine(
-            qty: '${item.quantity}x',
+            qty: '${item.quantity}',
             name: item.productName.trim(),
-            unitPrice: dec(item.unitPrice),
-            amount: dec(item.subtotal),
+            unitPrice: amt(item.unitPrice),
+            amount: amt(item.subtotal),
           ),
         )
         .toList();
 
     final totals = <ReceiptKv>[
-      ReceiptKv('Subtotal', dec(sale.subtotal)),
-      if (sale.discount > 0) ReceiptKv('Discount', '-${dec(sale.discount)}'),
+      if (sale.discount > 0) ReceiptKv('Punguzo', '-${amt(sale.discount)}'),
     ];
 
+    const footer = 'Karibu sana Kasi mpya';
+
     return ReceiptContent(
-      shopName: shop.name.trim().toUpperCase(),
+      shopName: 'HASLIM GROUP',
       letterhead: letterhead,
       shopFacts: shopFacts,
       identifiers: identifiers,
-      customer: customer,
+      customer: const [],
       items: items,
       totals: totals,
-      grandTotal: dec(sale.total),
+      grandTotal: 'TZS ${amt(sale.total)}',
       payment: [
-        if (isCashLike) ...[
-          ReceiptKv(_payLabel(sale.paymentMethod), dec(received)),
-          if (creditRemainder > 0.009)
-            ReceiptKv('Credit on account', dec(creditRemainder)),
-          if (change > 0.009) ReceiptKv('Change', dec(change)),
-        ] else if (isCredit) ...[
-          ReceiptKv('Credit / debt', dec(sale.total)),
-        ] else ...[
-          ReceiptKv(_payLabel(sale.paymentMethod), dec(received)),
-          if (change > 0.009) ReceiptKv('Change', dec(change)),
-        ],
+        ReceiptKv('Njia ya Malipo', _payLabelSw(sale.paymentMethod)),
       ],
       receiptNo: receiptNo,
+      cashierName: '',
+      paymentMethodLabel: _payLabelSw(sale.paymentMethod),
+      isCredit: isCredit,
+      creditBalance: creditRemainder > 0.009 ? amt(creditRemainder) : '',
+      footer: footer,
     );
   }
 
@@ -156,20 +150,27 @@ class ReceiptContent {
         v == '0000000000';
   }
 
-  static String _payLabel(String method) {
+  static String _payLabelSw(String method) {
     switch (method.toLowerCase().trim()) {
       case 'cash':
-        return 'Cash tendered';
+        return 'Pesa Taslimu';
+      case 'mpesa':
+        return 'M-Pesa';
+      case 'airtel':
+        return 'Airtel Money';
+      case 'tigo':
+        return 'Tigo Pesa';
+      case 'bank':
+        return 'Bank Transfer';
+      case 'credit':
+        return 'Mkopo';
       case 'card':
-        return 'Card payment';
+        return 'Card';
       case 'mobile':
       case 'mobile_money':
-      case 'mpesa':
-        return 'Mobile payment';
-      case 'credit':
-        return 'Credit / debt';
+        return 'Mobile Money';
       default:
-        return method.isEmpty ? 'Amount paid' : method;
+        return method.isEmpty ? '—' : method.toUpperCase();
     }
   }
 }

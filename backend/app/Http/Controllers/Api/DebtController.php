@@ -66,11 +66,16 @@ class DebtController extends Controller
             'amount' => 'required|numeric|min:0.01',
             'note' => 'nullable|string',
             'due_date' => 'nullable|date',
+            'credit_days' => 'nullable|integer|in:7,10',
         ]);
 
         $shopId = $request->user()->shop_id;
+        $creditDays = \App\Support\CreditDays::requireForCredit(
+            isset($data['credit_days']) ? (int) $data['credit_days'] : null
+        );
+        $dueDate = \App\Support\CreditDays::resolveDueDate($creditDays);
 
-        $debt = DB::transaction(function () use ($data, $shopId) {
+        $debt = DB::transaction(function () use ($data, $shopId, $dueDate) {
             $customer = null;
             if (! empty($data['customer_id'])) {
                 $customer = Customer::forShop($shopId)
@@ -101,7 +106,7 @@ class DebtController extends Controller
                 'amount_paid' => 0,
                 'status' => 'open',
                 'note' => $data['note'] ?? null,
-                'due_date' => $data['due_date'] ?? null,
+                'due_date' => $dueDate,
             ]);
 
             CustomerDebt::recomputeOpenBalance($customer);
@@ -267,6 +272,48 @@ class DebtController extends Controller
         CustomerDebt::recomputeOpenBalance($debt->customer);
 
         return response()->json($debt->fresh('customer')->toApiArray());
+    }
+
+    /** Printable shop-wide madeni ledger + repayments. */
+    public function statement(Request $request)
+    {
+        $shop = $request->user()->shop;
+        $debts = CustomerDebt::forShop($request->user()->shop_id)
+            ->with(['customer', 'payments' => fn ($q) => $q->orderBy('paid_at')])
+            ->orderByDesc('created_at')
+            ->limit(500)
+            ->get();
+
+        $shopId = (int) $request->user()->shop_id;
+        $rows = $debts->map(function (CustomerDebt $d) use ($shopId) {
+            return [
+                'customer' => $d->customer?->name ?? '—',
+                'phone' => $d->customer?->phone ?? '',
+                'amount' => (float) $d->amount,
+                'paid' => (float) $d->amount_paid,
+                'balance' => $d->balance(),
+                'status' => $d->status,
+                'due_date' => optional($d->due_date)?->format('Y-m-d'),
+                'note' => $d->note,
+                'created_at' => optional($d->created_at)?->format('Y-m-d H:i'),
+                'payments' => $d->payments->map(fn (DebtPayment $p) => [
+                    'amount' => (float) $p->amount,
+                    'method' => $p->payment_method,
+                    'paid_at' => optional($p->paid_at)?->format('Y-m-d'),
+                    'note' => $p->note,
+                    'receipt' => $p->receipt_path
+                        ? url('/api/media/debt-payments/'.$shopId.'/'.basename($p->receipt_path))
+                        : null,
+                ])->values()->all(),
+            ];
+        })->values()->all();
+
+        return response()->view('statements.debts', [
+            'shop' => $shop?->toApiArray() ?? ['name' => 'Shop'],
+            'generated_at' => now()->format('Y-m-d H:i'),
+            'rows' => $rows,
+            'open_total' => round(collect($rows)->where('status', 'open')->sum('balance'), 2),
+        ]);
     }
 
     private function storeReceipt(Request $request, array $data, int $shopId): ?string

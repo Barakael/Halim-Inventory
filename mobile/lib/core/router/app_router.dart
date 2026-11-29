@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/pos/presentation/pages/pos_page.dart';
+import '../services/auth_session_store.dart';
 import '../storage/secure_storage.dart';
 import 'route_names.dart';
 
@@ -29,7 +30,8 @@ class AppRouter {
 
   Future<String?> _redirect(BuildContext context, GoRouterState state) async {
     final token = await secureStorage.getToken();
-    final loggedIn = token != null;
+    final withinGrace = await AuthSessionStore.isWithinGrace();
+    final loggedIn = token != null && withinGrace;
     final loc = state.uri.path;
 
     if (!loggedIn) {

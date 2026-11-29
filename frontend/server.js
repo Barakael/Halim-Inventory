@@ -194,7 +194,7 @@ function initializeDatabase() {
         expiryAlertDays: 30,
         loanLimitAlertDays: 7,
         taxRate: 18,
-        receiptFooter: 'Asante kwa kununua! Karibu tena.',
+        receiptFooter: 'Karibu Kasi Mpya',
         autoBackup: true,
         backupTime: '23:00',
         paymentMethods: ['cash', 'bank', 'mpesa', 'airtel', 'tigo', 'halopesa']
@@ -420,18 +420,24 @@ function isAuthenticated(req, res, next) {
     res.redirect('/login');
 }
 
+function normalizeSessionRole(role) {
+    const r = String(role || '').trim().toLowerCase();
+    if (r === 'owner') return 'admin';
+    return r;
+}
+
 function hasRole(...roles) {
     return (req, res, next) => {
-        const role = req.session?.user?.role;
-        // Laravel owner is mapped to admin; also accept owner explicitly
-        const effective = role === 'owner' ? 'admin' : role;
-        if (effective && (roles.includes(effective) || roles.includes(role))) {
+        const effective = normalizeSessionRole(req.session?.user?.role);
+        const allowed = roles.map(normalizeSessionRole);
+        if (effective && allowed.includes(effective)) {
             return next();
         }
-        if (req.xhr || req.headers.accept?.includes('application/json')) {
+        if (req.path.startsWith('/api/') || req.xhr || req.headers.accept?.includes('application/json')) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
-        res.redirect('/dashboard');
+        // Wrong/missing role on a page — send to login, not dashboard
+        res.redirect('/login');
     };
 }
 
@@ -492,6 +498,14 @@ const dashboardRoutes = [
     '/supplier-statement',
     '/customers',
     '/credits',
+    '/mill',
+    '/mill-manunuzi',
+    '/mill-usagaji',
+    '/mill-stoo',
+    '/mill-pos',
+    '/mill-mauzo',
+    '/mill-wateja',
+    '/mill-madeni',
     '/expenses',
     '/reports',
     '/branches',
@@ -618,8 +632,9 @@ app.get('/api/auth/me', isAuthenticated, (req, res) => {
     res.json({ success: true, user: req.session.user });
 });
 
-// API: Users
-app.get('/api/users', isAuthenticated, hasRole('admin'), (req, res) => {
+// API: Users (legacy JSON DB — skipped when Laravel SoT owns /api/users)
+if (!laravelSotEnabled()) {
+app.get('/api/users', isAuthenticated, hasRole('admin', 'super_admin'), (req, res) => {
     const users = readDB(dbFiles.users).map(u => ({
         ...u,
         password: undefined
@@ -627,7 +642,7 @@ app.get('/api/users', isAuthenticated, hasRole('admin'), (req, res) => {
     res.json({ success: true, data: users });
 });
 
-app.post('/api/users', isAuthenticated, hasRole('admin'), async (req, res) => {
+app.post('/api/users', isAuthenticated, hasRole('admin', 'super_admin'), async (req, res) => {
     const { username, password, fullName, email, phone, role, branchId } = req.body;
     const users = readDB(dbFiles.users);
     
@@ -657,7 +672,7 @@ app.post('/api/users', isAuthenticated, hasRole('admin'), async (req, res) => {
     res.json({ success: true, message: 'Mtumiaji ameongezwa', data: { ...newUser, password: undefined } });
 });
 
-app.put('/api/users/:id', isAuthenticated, hasRole('admin'), (req, res) => {
+app.put('/api/users/:id', isAuthenticated, hasRole('admin', 'super_admin'), (req, res) => {
     const { id } = req.params;
     const { fullName, email, phone, role, branchId, status, password } = req.body;
     const users = readDB(dbFiles.users);
@@ -688,7 +703,7 @@ app.put('/api/users/:id', isAuthenticated, hasRole('admin'), (req, res) => {
     res.json({ success: true, message: 'Mtumiaji ameboreshwa' });
 });
 
-app.delete('/api/users/:id', isAuthenticated, hasRole('admin'), (req, res) => {
+app.delete('/api/users/:id', isAuthenticated, hasRole('admin', 'super_admin'), (req, res) => {
     const { id } = req.params;
     const { adminPassword } = req.body; // Get password from request body
     
@@ -721,6 +736,7 @@ app.delete('/api/users/:id', isAuthenticated, hasRole('admin'), (req, res) => {
     
     res.json({ success: true, message: 'Mtumiaji amefutwa' });
 });
+} // end legacy users routes (!laravelSotEnabled)
 
 // API: Categories
 app.get('/api/categories', isAuthenticated, (req, res) => {
@@ -2230,7 +2246,7 @@ ${sale.isCredit ? '<div class="credit-warning">⚠ MAUZO YA MKOPO</div>' : ''}
 });
 
 // API: Credit Sales & Payments
-app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper'), (req, res) => {
+app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper', 'super_admin'), (req, res) => {
     const creditSales = readDB(dbFiles.creditSales);
     const customers = readDB(dbFiles.customers);
     const sales = readDB(dbFiles.sales);
@@ -2249,7 +2265,7 @@ app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'store
     res.json({ success: true, data: enriched });
 });
 
-app.post('/api/credit-sales/:id/pay', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper'), (req, res) => {
+app.post('/api/credit-sales/:id/pay', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper', 'super_admin'), (req, res) => {
     const { id } = req.params;
     const { amount, paymentMethod, reference } = req.body;
     

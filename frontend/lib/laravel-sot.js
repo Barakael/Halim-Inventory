@@ -540,6 +540,8 @@ function adaptSettings(shop) {
         receiptFooter: shop.receipt_footer || shop.receiptFooter || null,
         receiptPaperMm: Number(shop.receipt_paper_mm) === 80 ? 80 : 58,
         skipBuiltinPrinter: !!(shop.skip_builtin_printer || shop.skipBuiltinPrinter),
+        networkPrinterHost: shop.network_printer_host || shop.networkPrinterHost || null,
+        networkPrinterPort: Number(shop.network_printer_port || shop.networkPrinterPort || 9100),
     };
 }
 
@@ -1039,7 +1041,8 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     });
 
     // Madeni — Laravel customer_debts
-    app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper'), (req, res) => {
+    const creditRoles = ['admin', 'cashier', 'storekeeper', 'super_admin', 'owner'];
+    app.get('/api/credit-sales', isAuthenticated, hasRole(...creditRoles), (req, res) => {
         const q = new URLSearchParams();
         if (req.query.status) q.set('status', req.query.status);
         if (req.query.customerId) q.set('customer_id', req.query.customerId);
@@ -1047,7 +1050,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         return proxyJson(req, res, { path: `/debts${qs}`, adapt: adaptCreditDebt });
     });
 
-    app.get('/api/credit-sales/:id/payments', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper'), async (req, res) => {
+    app.get('/api/credit-sales/:id/payments', isAuthenticated, hasRole(...creditRoles), async (req, res) => {
         const token = requireLaravelToken(req, res);
         if (!token) return;
         try {
@@ -1066,7 +1069,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.post(
         '/api/credit-sales/:id/pay',
         isAuthenticated,
-        hasRole('admin', 'cashier', 'storekeeper'),
+        hasRole(...creditRoles),
         (req, res, next) => {
             const ct = req.headers['content-type'] || '';
             if (ct.includes('multipart/form-data')) {
@@ -1114,7 +1117,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.put(
         '/api/credit-sales/:id/payments/:paymentId',
         isAuthenticated,
-        hasRole('admin', 'cashier', 'storekeeper'),
+        hasRole(...creditRoles),
         (req, res, next) => {
             const ct = req.headers['content-type'] || '';
             if (ct.includes('multipart/form-data')) {
@@ -1237,6 +1240,67 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.get('/api/suppliers', isAuthenticated, (req, res) =>
         proxyJson(req, res, { path: '/suppliers', adapt: adaptSupplier }));
 
+    app.post(
+        '/api/suppliers/payments',
+        isAuthenticated,
+        hasRole('admin', 'storekeeper', 'super_admin'),
+        uploadPurchaseReceipt.single('receipt'),
+        async (req, res) => {
+            const token = requireLaravelToken(req, res);
+            if (!token) return;
+            try {
+                const b = req.body || {};
+                const body = withReceiptBase64({
+                    supplier_id: b.supplier_id || b.supplierId,
+                    amount: b.amount,
+                    payment_method: b.payment_method || b.paymentMethod || 'cash',
+                    reference: b.reference,
+                    notes: b.notes,
+                }, req.file);
+                const { status, json, ok } = await laravelFetch('/suppliers/payments', {
+                    method: 'POST',
+                    token,
+                    body,
+                });
+                if (!ok) {
+                    return res.status(status).json({
+                        success: false,
+                        message: json?.message || 'Malipo yameshindikana',
+                        errors: json?.errors,
+                    });
+                }
+                return res.json({
+                    success: true,
+                    data: {
+                        new_balance: json?.data?.new_balance,
+                        newBalance: json?.data?.new_balance,
+                        ...(json?.data || {}),
+                    },
+                    message: json?.message || 'Malipo yamehifadhiwa',
+                });
+            } catch (err) {
+                return res.status(502).json({ success: false, message: err.message });
+            }
+        }
+    );
+
+    app.get('/api/debts/statement', isAuthenticated, hasRole('admin', 'super_admin', 'cashier'), async (req, res) => {
+        const token = requireLaravelToken(req, res);
+        if (!token) return;
+        try {
+            const url = `${LARAVEL_URL}/api/debts/statement`;
+            const upstream = await fetch(url, {
+                headers: { Accept: 'text/html', Authorization: `Bearer ${token}` },
+            });
+            const html = await upstream.text();
+            res.status(upstream.status);
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            return res.send(html);
+        } catch (err) {
+            return res.status(502).json({ success: false, message: err.message });
+        }
+    });
+
     app.get('/api/suppliers/:id/statement', isAuthenticated, async (req, res) => {
         const q = new URLSearchParams();
         ['from', 'to', 'preset'].forEach((k) => {
@@ -1349,7 +1413,8 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         }
     );
 
-    app.get('/api/users', isAuthenticated, hasRole('admin'), (req, res) =>
+    // Watumiaji list — auth only here; Laravel StaffController enforces shop scope.
+    app.get('/api/users', isAuthenticated, (req, res) =>
         proxyJson(req, res, { path: '/staff', adapt: adaptStaff }));
 
     app.get('/api/branches', isAuthenticated, (req, res) =>
@@ -1475,6 +1540,10 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             amount_tendered: b.amountTendered ?? b.amount_tendered,
             client_sale_id: b.clientSaleId ?? b.client_sale_id,
         };
+        const creditDays = b.credit_days ?? b.creditDays;
+        if (isCredit && creditDays != null) {
+            body.credit_days = Number(creditDays);
+        }
         const headers = {};
         if (b.idempotencyKey || req.headers['idempotency-key']) {
             headers['Idempotency-Key'] = b.idempotencyKey || req.headers['idempotency-key'];
@@ -1667,13 +1736,21 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                 tax_office: b.taxOffice ?? b.tax_office,
                 receipt_paper_mm: b.receiptPaperMm ?? b.receipt_paper_mm,
                 skip_builtin_printer: b.skipBuiltinPrinter ?? b.skip_builtin_printer,
+                network_printer_host: b.networkPrinterHost ?? b.network_printer_host ?? null,
+                network_printer_port: b.networkPrinterPort ?? b.network_printer_port ?? 9100,
             },
             adapt: adaptSettings,
         });
     });
 
-    app.post('/api/users', isAuthenticated, hasRole('admin'), (req, res) => {
+    app.post('/api/users', isAuthenticated, hasRole('admin', 'super_admin'), (req, res) => {
         const b = req.body || {};
+        const actorRole = req.session?.user?.role;
+        let role = b.role || 'cashier';
+        if (role === 'admin') role = 'owner';
+        if (actorRole !== 'super_admin' && ['supervisor', 'super_admin'].includes(role)) {
+            return res.status(403).json({ success: false, message: 'Role hii ni ya super admin pekee' });
+        }
         return proxyJson(req, res, {
             path: '/staff',
             method: 'POST',
@@ -1684,22 +1761,28 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                 password: b.password,
                 branch_id: b.branchId || b.branch_id || null,
                 phone: b.phone || null,
-                role: b.role === 'admin' ? 'owner' : (b.role || 'cashier'),
+                role,
             },
             adapt: adaptStaff,
             successStatus: 201,
         });
     });
 
-    app.put('/api/users/:id', isAuthenticated, hasRole('admin'), (req, res) => {
+    app.put('/api/users/:id', isAuthenticated, hasRole('admin', 'super_admin'), (req, res) => {
         const b = req.body || {};
+        const actorRole = req.session?.user?.role;
+        let role = b.role;
+        if (role === 'admin') role = 'owner';
+        if (role && actorRole !== 'super_admin' && ['supervisor', 'super_admin'].includes(role)) {
+            return res.status(403).json({ success: false, message: 'Role hii ni ya super admin pekee' });
+        }
         const body = {
             name: b.fullName || b.name,
             username: b.username || undefined,
             email: b.email || undefined,
             phone: b.phone || null,
             branch_id: b.branchId || b.branch_id || null,
-            role: b.role === 'admin' ? 'owner' : b.role,
+            role,
             status: b.status || undefined,
             password: b.password || undefined,
         };
@@ -1712,7 +1795,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         });
     });
 
-    app.delete('/api/users/:id', isAuthenticated, hasRole('admin'), (req, res) =>
+    app.delete('/api/users/:id', isAuthenticated, hasRole('admin', 'super_admin'), (req, res) =>
         proxyJson(req, res, { path: `/staff/${req.params.id}`, method: 'DELETE' }));
 
     app.post('/api/branches', isAuthenticated, hasRole('admin'), (req, res) =>
@@ -1773,6 +1856,82 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             },
         });
     });
+
+    // Mill / Mashineni (supervisor + super_admin; analytics super_admin only on Laravel)
+    const millRoles = ['supervisor', 'super_admin'];
+    app.get('/api/mill/dashboard', isAuthenticated, hasRole('super_admin'), (req, res) =>
+        proxyJson(req, res, { path: '/mill/dashboard' }));
+    app.get('/api/mill/intakes', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/intakes' }));
+    app.post('/api/mill/intakes', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/intakes', method: 'POST', body: req.body || {} }));
+    app.get('/api/mill/batches', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/batches' }));
+    app.post('/api/mill/batches', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/batches', method: 'POST', body: req.body || {} }));
+    app.get('/api/mill/products', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/products' }));
+    app.post('/api/mill/products/restock', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/products/restock', method: 'POST', body: req.body || {} }));
+    app.post('/api/mill/products/adjust', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/products/adjust', method: 'POST', body: req.body || {} }));
+    app.get('/api/mill/stock-movements', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/stock-movements' }));
+    app.get('/api/mill/buyers', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/buyers' }));
+    app.post('/api/mill/buyers', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/buyers', method: 'POST', body: req.body || {} }));
+    app.put('/api/mill/buyers/:id', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: `/mill/buyers/${req.params.id}`, method: 'PUT', body: req.body || {} }));
+    app.get('/api/mill/debts', isAuthenticated, hasRole(...millRoles), (req, res) => {
+        const q = new URLSearchParams();
+        if (req.query.status) q.set('status', req.query.status);
+        const qs = q.toString() ? `?${q}` : '';
+        return proxyJson(req, res, { path: `/mill/debts${qs}` });
+    });
+    app.post(
+        '/api/mill/debts/:id/pay',
+        isAuthenticated,
+        hasRole(...millRoles),
+        uploadPurchaseReceipt.single('receipt'),
+        async (req, res) => {
+            const token = requireLaravelToken(req, res);
+            if (!token) return;
+            try {
+                const b = req.body || {};
+                const body = withReceiptBase64({
+                    amount: b.amount,
+                    payment_method: b.payment_method || b.paymentMethod || 'cash',
+                    reference: b.reference,
+                    note: b.note || b.notes,
+                }, req.file);
+                const { status, json, ok } = await laravelFetch(`/mill/debts/${req.params.id}/pay`, {
+                    method: 'POST',
+                    token,
+                    body,
+                });
+                if (!ok) {
+                    return res.status(status).json({
+                        success: false,
+                        message: json?.message || 'Malipo yameshindikana',
+                    });
+                }
+                return res.json({ success: true, data: json?.data || json, debt: json?.debt });
+            } catch (err) {
+                return res.status(502).json({ success: false, message: err.message });
+            }
+        }
+    );
+    app.get('/api/mill/pack-sales', isAuthenticated, hasRole(...millRoles), (req, res) => {
+        const q = new URLSearchParams();
+        ['product_type', 'pack_kg', 'from', 'to'].forEach((k) => {
+            if (req.query[k]) q.set(k, req.query[k]);
+        });
+        const qs = q.toString() ? `?${q}` : '';
+        return proxyJson(req, res, { path: `/mill/pack-sales${qs}` });
+    });
+    app.post('/api/mill/pack-sales', isAuthenticated, hasRole(...millRoles), (req, res) =>
+        proxyJson(req, res, { path: '/mill/pack-sales', method: 'POST', body: req.body || {} }));
 }
 
 module.exports = {

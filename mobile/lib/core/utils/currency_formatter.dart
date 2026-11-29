@@ -15,6 +15,15 @@ class CurrencyFormatter {
     return _traDecimals.format(amount);
   }
 
+  /// Match admin dashboard `toLocaleString('en-US')` — integers without `.00`.
+  static String formatReceiptAmount(num amount) {
+    final n = amount.toDouble();
+    if (n == n.roundToDouble()) {
+      return _formatter.format(n.round());
+    }
+    return _traDecimals.format(n);
+  }
+
   static String formatCompact(num amount) {
     if (amount >= 1000000) {
       return 'TZS ${(amount / 1000000).toStringAsFixed(1)}M';

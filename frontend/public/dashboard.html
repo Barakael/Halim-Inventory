@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HASLIM GROUP - Dashboard</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0d6efd">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="HASLIM">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <link href="/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link href="/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="/css/style.css" rel="stylesheet">
@@ -35,14 +41,8 @@
                 <i class="bi bi-list-ul"></i>
                 <span>Agizo za Endelea</span>
             </a>
-            <a class="menu-item" href="/pending-orders" data-page="pending-orders" data-role="admin,cashier" style="display: none;">
-                <i class="bi bi-hourglass-split"></i>
-                <span>Agizo za Kuthibitisha</span>
-            </a>
-            <a class="menu-item" href="/store-orders" data-page="store-orders" data-role="admin,store_viewer" style="display: none;">
-                <i class="bi bi-box-arrow-right"></i>
-                <span>Agizo za Stoo</span>
-            </a>
+          
+           
             
             <a class="menu-item" href="/stock" data-page="stock" data-role="admin,storekeeper">
                 <i class="bi bi-boxes"></i>
@@ -62,7 +62,36 @@
                 <i class="bi bi-credit-card"></i>
                 <span>Madeni</span>
             </a>
-            
+
+            <div class="menu-category" data-role="supervisor,super_admin">MASHINENI</div>
+            <a class="menu-item" href="/mill-manunuzi" data-page="mill-manunuzi" data-role="supervisor">
+                <i class="bi bi-basket"></i>
+                <span>Manunuzi</span>
+            </a>
+            <a class="menu-item" href="/mill-usagaji" data-page="mill-usagaji" data-role="supervisor">
+                <i class="bi bi-gear-wide-connected"></i>
+                <span>Mashineni</span>
+            </a>
+            <a class="menu-item" href="/mill-stoo" data-page="mill-stoo" data-role="supervisor">
+                <i class="bi bi-boxes"></i>
+                <span>Stoo</span>
+            </a>
+            <a class="menu-item" href="/mill-pos" data-page="mill-pos" data-role="supervisor">
+                <i class="bi bi-cart3"></i>
+                <span>POS</span>
+            </a>
+            <a class="menu-item" href="/mill-mauzo" data-page="mill-mauzo" data-role="supervisor,super_admin">
+                <i class="bi bi-receipt"></i>
+                <span>Mauzo</span>
+            </a>
+            <a class="menu-item" href="/mill-wateja" data-page="mill-wateja" data-role="supervisor,super_admin">
+                <i class="bi bi-people"></i>
+                <span>Wateja</span>
+            </a>
+            <a class="menu-item" href="/mill-madeni" data-page="mill-madeni" data-role="supervisor,super_admin">
+                <i class="bi bi-credit-card"></i>
+                <span>Madeni</span>
+            </a>
 
             <a class="menu-item" href="/purchases" data-page="purchases" data-role="admin,storekeeper,super_admin">
                 <i class="bi bi-truck"></i>
@@ -89,7 +118,7 @@
             </a>
             
             <div class="menu-category">MIPANGILIO</div>
-            <a class="menu-item" href="/users" data-page="users" data-role="admin">
+            <a class="menu-item" href="/users" data-page="users" data-role="admin,super_admin">
                 <i class="bi bi-person-gear"></i>
                 <span>Watumiaji</span>
             </a>
@@ -337,8 +366,17 @@
                                 </select>
                             </div>
                             <div class="form-check mb-2" id="posCreditCheckContainer">
-                                <input class="form-check-input" type="checkbox" id="posIsCredit">
+                                <input class="form-check-input" type="checkbox" id="posIsCredit" onchange="togglePosCreditDays()">
                                 <label class="form-check-label small" for="posIsCredit">Mauzo ya Mkopo</label>
+                            </div>
+                            <div class="mb-2" id="posCreditDaysContainer" style="display: none;">
+                                <label class="form-label small mb-1">Siku za deni</label>
+                                <div class="btn-group w-100" role="group">
+                                    <input type="radio" class="btn-check" name="posCreditDays" id="posCreditDays7" value="7" checked>
+                                    <label class="btn btn-outline-primary btn-sm" for="posCreditDays7">Siku 7</label>
+                                    <input type="radio" class="btn-check" name="posCreditDays" id="posCreditDays10" value="10">
+                                    <label class="btn btn-outline-primary btn-sm" for="posCreditDays10">Siku 10</label>
+                                </div>
                             </div>
                             <div class="form-check mb-2" id="posCreditRequestContainer" style="display: none;">
                                 <input class="form-check-input" type="checkbox" id="posCreditRequest">
@@ -562,6 +600,130 @@
                 </div>
             </section>
             
+            <!-- Mashineni module -->
+            <section class="page-section" id="page-mill">
+                <div class="data-card mb-3">
+                    <div class="data-card-header">
+                        <h5 id="millPageHeading"><i class="bi bi-gear-wide-connected me-2"></i>Mashineni</h5>
+                    </div>
+                    <div class="p-3">
+                        <div class="mill-pane" id="millTabManunuzi" style="display:none;">
+                            <p class="text-muted small">Mahindi yaliyonunuliwa kutoka kwa mawakala</p>
+                            <form id="millIntakeForm" class="row g-2 mb-3" onsubmit="return submitMillIntake(event)">
+                                <div class="col-md-3"><input class="form-control" id="millAgentName" placeholder="Jina la wakala" required></div>
+                                <div class="col-md-2"><input type="number" step="0.01" min="0.01" class="form-control" id="millMaizeKg" placeholder="Kg" required></div>
+                                <div class="col-md-2"><input type="number" step="1" min="0" class="form-control" id="millUnitCost" placeholder="Bei/kg" value="0"></div>
+                                <div class="col-md-2">
+                                    <select class="form-select" id="millIntakePayType" onchange="toggleMillCreditDays('intake')">
+                                        <option value="cash">Cash</option>
+                                        <option value="credit">Deni</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2" id="millIntakeCreditDaysWrap" style="display:none;">
+                                    <select class="form-select" id="millIntakeCreditDays">
+                                        <option value="7">Siku 7</option>
+                                        <option value="10">Siku 10</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-1"><button class="btn btn-primary w-100" type="submit">Hifadhi</button></div>
+                            </form>
+                            <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Wakala</th><th>Kg</th><th>Jumla</th><th>Malipo</th><th>Due</th><th>Hali</th></tr></thead><tbody id="millIntakesBody"></tbody></table></div>
+                        </div>
+                        <div class="mill-pane" id="millTabUsagaji" style="display:none;">
+                            <p class="text-muted small">Usagaji huongeza stoo ya pakiti (chagua ujazo)</p>
+                            <form id="millBatchForm" class="row g-2 mb-3" onsubmit="return submitMillBatch(event)">
+                                <div class="col-md-2"><input type="number" step="0.01" min="0.01" class="form-control" id="millBatchMaize" placeholder="Mahindi kg" required></div>
+                                <div class="col-md-2"><input type="number" step="0.01" min="0" class="form-control" id="millBatchSembe" placeholder="Sembe kg" value="0"></div>
+                                <div class="col-md-2"><select class="form-select" id="millBatchSembePack"><option value="25">Sembe 25kg</option><option value="10">10kg</option><option value="5">5kg</option></select></div>
+                                <div class="col-md-2"><input type="number" step="0.01" min="0" class="form-control" id="millBatchDona" placeholder="Dona kg" value="0"></div>
+                                <div class="col-md-2"><select class="form-select" id="millBatchDonaPack"><option value="25">Dona 25kg</option><option value="10">10kg</option><option value="5">5kg</option></select></div>
+                                <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Rekodi</button></div>
+                            </form>
+                            <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Mahindi</th><th>Sembe</th><th>Dona</th><th>Tarehe</th></tr></thead><tbody id="millBatchesBody"></tbody></table></div>
+                        </div>
+                        <div class="mill-pane" id="millTabStoo" style="display:none;">
+                            <form id="millRestockForm" class="row g-2 mb-3" onsubmit="return submitMillRestock(event)">
+                                <div class="col-md-4"><select class="form-select" id="millRestockProduct" required></select></div>
+                                <div class="col-md-2"><input type="number" min="1" class="form-control" id="millRestockQty" placeholder="Idadi" required></div>
+                                <div class="col-md-2"><input type="number" min="0" step="1" class="form-control" id="millRestockPrice" placeholder="Bei/pakiti"></div>
+                                <div class="col-md-2"><input class="form-control" id="millRestockNotes" placeholder="Maelezo"></div>
+                                <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Ongeza stoo</button></div>
+                            </form>
+                            <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Bidhaa</th><th>Ujazo</th><th>Stoo</th><th>Bei</th></tr></thead><tbody id="millProductsBody"></tbody></table></div>
+                        </div>
+                        <div class="mill-pane" id="millTabPos" style="display:none;">
+                            <div class="row g-3">
+                                <div class="col-lg-7">
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-md-6"><select class="form-select" id="millPosBuyer"><option value="">— Mnunuzi (hiari / deni) —</option></select></div>
+                                        <div class="col-md-3"><input class="form-control" id="millPosBuyerName" placeholder="Jina jipya"></div>
+                                        <div class="col-md-3"><input class="form-control" id="millPosBuyerPhone" placeholder="Simu"></div>
+                                    </div>
+                                    <div id="millPosProducts" class="row g-2"></div>
+                                </div>
+                                <div class="col-lg-5">
+                                    <div class="border rounded p-3">
+                                        <h6>Kikapu</h6>
+                                        <div id="millPosCart" class="mb-2 small text-muted">Hakuna bidhaa</div>
+                                        <div class="d-flex justify-content-between fw-bold mb-2"><span>Jumla</span><span id="millPosTotal">0</span></div>
+                                        <select class="form-select form-select-sm mb-2" id="millPosPayType" onchange="toggleMillCreditDays('sale')">
+                                            <option value="cash">Cash</option>
+                                            <option value="credit">Deni</option>
+                                        </select>
+                                        <div id="millSaleCreditDaysWrap" class="mb-2" style="display:none;">
+                                            <select class="form-select form-select-sm" id="millSaleCreditDays">
+                                                <option value="7">Siku 7</option>
+                                                <option value="10">Siku 10</option>
+                                            </select>
+                                        </div>
+                                        <button class="btn btn-primary w-100" type="button" onclick="submitMillPosCheckout()">Maliza mauzo</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mill-pane" id="millTabMauzo" style="display:none;">
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-2"><select class="form-select form-select-sm" id="millMauzoType" onchange="loadMillMauzo()"><option value="">Aina zote</option><option value="sembe">Sembe</option><option value="dona">Dona</option></select></div>
+                                <div class="col-md-2"><select class="form-select form-select-sm" id="millMauzoKg" onchange="loadMillMauzo()"><option value="">Ujazo wote</option><option value="5">5kg</option><option value="10">10kg</option><option value="25">25kg</option></select></div>
+                                <div class="col-md-2"><input type="date" class="form-control form-control-sm" id="millMauzoFrom" onchange="loadMillMauzo()"></div>
+                                <div class="col-md-2"><input type="date" class="form-control form-control-sm" id="millMauzoTo" onchange="loadMillMauzo()"></div>
+                            </div>
+                            <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Tarehe</th><th>Mnunuzi</th><th>Aina</th><th>Ujazo</th><th>Idadi</th><th>Jumla</th><th>Malipo</th></tr></thead><tbody id="millSalesBody"></tbody></table></div>
+                        </div>
+                        <div class="mill-pane" id="millTabWateja" style="display:none;">
+                            <form id="millBuyerForm" class="row g-2 mb-3" onsubmit="return submitMillBuyer(event)">
+                                <div class="col-md-4"><input class="form-control" id="millBuyerNameField" placeholder="Jina" required></div>
+                                <div class="col-md-3"><input class="form-control" id="millBuyerPhoneField" placeholder="Simu"></div>
+                                <div class="col-md-3"><input class="form-control" id="millBuyerNotesField" placeholder="Maelezo"></div>
+                                <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Ongeza</button></div>
+                            </form>
+                            <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Jina</th><th>Simu</th><th>Deni</th><th>Maelezo</th></tr></thead><tbody id="millBuyersBody"></tbody></table></div>
+                        </div>
+                        <div class="mill-pane" id="millTabMadeni" style="display:none;">
+                            <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Mnunuzi</th><th>Kiasi</th><th>Baki</th><th>Due</th><th>Hali</th><th></th></tr></thead><tbody id="millDebtsBody"></tbody></table></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <div class="modal fade" id="millDebtPayModal" tabindex="-1">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header"><h5 class="modal-title">Lipa deni la mashineni</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                        <div class="modal-body">
+                            <input type="hidden" id="millDebtPayId">
+                            <div class="mb-2"><label class="form-label">Kiasi</label><input type="number" min="0.01" step="1" class="form-control" id="millDebtPayAmount"></div>
+                            <div class="mb-2"><label class="form-label">Njia</label><select class="form-select" id="millDebtPayMethod"><option value="cash">Cash</option><option value="mpesa">M-Pesa</option><option value="bank">Bank</option></select></div>
+                            <div class="mb-2"><label class="form-label">Risiti</label><input type="file" class="form-control" id="millDebtPayReceipt" accept="image/*,application/pdf"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Ghairi</button>
+                            <button type="button" class="btn btn-success" onclick="submitMillDebtPay()">Ingiza</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Credits Page -->
             <section class="page-section" id="page-credits">
                 <div id="creditsLoanAlert" class="alert alert-warning d-none mb-3" role="alert">
@@ -571,6 +733,9 @@
                 <div class="data-card">
                     <div class="data-card-header">
                         <h5><i class="bi bi-credit-card me-2"></i>Madeni ya Wateja</h5>
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="printDebtsStatement()">
+                            <i class="bi bi-printer me-1"></i>Chapisha orodha
+                        </button>
                     </div>
                     <div class="table-responsive">
                         <table class="table">
@@ -1153,6 +1318,14 @@
                                                     <label class="form-check-label" for="settingSkipBuiltinPrinter">Skip built-in POS printer</label>
                                                 </div>
                                             </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">Network printer IP (80mm LAN)</label>
+                                                <input type="text" class="form-control" id="settingNetworkPrinterHost" placeholder="192.168.10.222">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">Network printer port</label>
+                                                <input type="number" class="form-control" id="settingNetworkPrinterPort" value="9100" min="1" max="65535">
+                                            </div>
                                             <div class="col-12">
                                                 <button type="submit" class="btn btn-primary">
                                                     <i class="bi bi-check-lg me-2"></i>Hifadhi
@@ -1483,6 +1656,10 @@
                             <label class="form-label">Maelezo</label>
                             <textarea class="form-control" id="supplierPaymentNotes" rows="2" placeholder="Maelezo ya ziada..."></textarea>
                         </div>
+                        <div class="mb-3">
+                            <label class="form-label">Risiti (picha / PDF)</label>
+                            <input type="file" class="form-control" id="supplierPaymentReceipt" accept="image/*,application/pdf">
+                        </div>
                     </form>
                 </div>
                 <div class="modal-footer">
@@ -1631,8 +1808,9 @@
                         <div class="mb-3">
                             <label class="form-label">Role *</label>
                             <select class="form-select" id="userRole" name="role" required>
-                                <option value="admin">Msimamizi (Admin)</option>
-                                <option value="super_admin">Super Admin</option>
+                                <option value="admin">Admin (Duka)</option>
+                                <option value="supervisor" data-superadmin-only="true">Msimamizi (Mashineni)</option>
+                                <option value="super_admin" data-superadmin-only="true">Super Admin</option>
                                 <option value="cashier">Karani (Cashier)</option>
                                 <option value="storekeeper">Mhifadhi Stoo (Storekeeper)</option>
                             </select>

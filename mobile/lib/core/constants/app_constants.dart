@@ -12,6 +12,9 @@ class AppConstants {
   static const String tokenKey = 'auth_token';
   static const String userKey = 'current_user';
 
+  /// Keep login after background / relaunch for this long unless user logs out.
+  static const int sessionGraceMinutes = 5;
+
   // Hive boxes
   static const String salesBox = 'sales_cache';
   static const String productsBox = 'products_cache';

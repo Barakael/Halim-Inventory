@@ -698,6 +698,7 @@ class _POSPageState extends State<POSPage> with TickerProviderStateMixin {
           : null,
       'apply_loyalty_discount':
           payment.discountMode == 'loyalty' && payment.discountPercent > 0,
+      if (payment.creditDays != null) 'credit_days': payment.creditDays,
     }));
   }
 
@@ -716,13 +717,15 @@ class _POSPageState extends State<POSPage> with TickerProviderStateMixin {
     }
 
     if (!ctx.mounted) return;
+    // POS terminal prints the receipt itself (LAN 80mm), not the admin queue.
     showDialog(
       context: ctx,
       barrierDismissible: false,
       builder: (_) => ReceiptDialog(
         sale: state.sale,
         shop: shop,
-        allowPrint: false,
+        allowPrint: true,
+        autoPrint: true,
         onClose: () {
           Navigator.of(ctx).pop();
           _clearCart();

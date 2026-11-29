@@ -18,6 +18,8 @@ class ShopEntity extends Equatable {
   final String themeId;
   final int receiptPaperMm;
   final bool skipBuiltinPrinter;
+  final String? networkPrinterHost;
+  final int networkPrinterPort;
   final String? manager;
   final String? ownerName;
   final String? ownerEmail;
@@ -44,6 +46,8 @@ class ShopEntity extends Equatable {
     this.themeId = 'classic',
     this.receiptPaperMm = 58,
     this.skipBuiltinPrinter = false,
+    this.networkPrinterHost,
+    this.networkPrinterPort = 9100,
     this.manager,
     this.ownerName,
     this.ownerEmail,
@@ -72,6 +76,8 @@ class ShopEntity extends Equatable {
         themeId,
         receiptPaperMm,
         skipBuiltinPrinter,
+        networkPrinterHost,
+        networkPrinterPort,
         manager,
         ownerName,
         ownerEmail,

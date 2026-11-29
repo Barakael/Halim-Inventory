@@ -4,6 +4,8 @@ import '../../domain/usecases/logout_usecase.dart';
 import '../../domain/usecases/register_usecase.dart';
 import '../../domain/usecases/verify_phone_usecase.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../../../core/error/failure.dart';
+import '../../../../core/services/auth_session_store.dart';
 import '../../../../core/services/shop_profile_service.dart';
 import 'auth_event.dart';
 import 'auth_state.dart';
@@ -37,10 +39,45 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthCheckStatusRequested event,
     Emitter<AuthState> emit,
   ) async {
-    // Never restore a persisted session — password required every launch.
-    await logoutUseCase();
-    shopProfileService.clear();
-    emit(const AuthUnauthenticated());
+    final withinGrace = await AuthSessionStore.isWithinGrace();
+    if (!withinGrace) {
+      await logoutUseCase();
+      await AuthSessionStore.clear();
+      shopProfileService.clear();
+      emit(const AuthUnauthenticated());
+      return;
+    }
+
+    final cached = await authRepository.getCachedUser();
+    if (cached == null) {
+      await logoutUseCase();
+      await AuthSessionStore.clear();
+      shopProfileService.clear();
+      emit(const AuthUnauthenticated());
+      return;
+    }
+
+    final me = await authRepository.getMe();
+    await me.fold(
+      (failure) async {
+        if (failure is UnauthorizedFailure) {
+          await logoutUseCase();
+          await AuthSessionStore.clear();
+          shopProfileService.clear();
+          emit(const AuthUnauthenticated());
+          return;
+        }
+        // Offline / transient: keep local session within grace.
+        shopProfileService.resolveShop(fromAuth: cached.shop);
+        await AuthSessionStore.markActive();
+        emit(AuthAuthenticated(user: cached));
+      },
+      (user) async {
+        shopProfileService.resolveShop(fromAuth: user.shop);
+        await AuthSessionStore.markActive();
+        emit(AuthAuthenticated(user: user));
+      },
+    );
   }
 
   Future<void> _onLogin(
@@ -52,10 +89,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       username: event.username,
       password: event.password,
     );
-    result.fold(
-      (failure) => emit(AuthError(message: failure.message)),
-      (user) {
+    await result.fold(
+      (failure) async => emit(AuthError(message: failure.message)),
+      (user) async {
         shopProfileService.resolveShop(fromAuth: user.shop);
+        await AuthSessionStore.markActive();
         emit(AuthAuthenticated(user: user));
       },
     );
@@ -115,6 +153,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     Emitter<AuthState> emit,
   ) async {
     await logoutUseCase();
+    await AuthSessionStore.clear();
     shopProfileService.clear();
     emit(const AuthUnauthenticated());
   }

@@ -14,6 +14,12 @@ class ShopRole
         return self::normalize($role) === 'super_admin';
     }
 
+    /** Mill day-to-day operator (UI: Msimamizi). */
+    public static function isSupervisor(?string $role): bool
+    {
+        return self::normalize($role) === 'supervisor';
+    }
+
     /** Shop admin (Laravel owner or admin). Super admin is excluded. */
     public static function canPrintReceipts(?string $role): bool
     {

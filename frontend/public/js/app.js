@@ -136,11 +136,38 @@ async function api(endpoint, options = {}) {
             data.rateLimited = true;
             data.message = data.message || `Majaribio mengi. Jaribu tena baada ya sekunde ${retryAfter}.`;
         }
+        // Session gone / absolute timeout — always force login as the landing page
+        if (
+            data
+            && data.unauthorized
+            && !window.location.pathname.startsWith('/login')
+        ) {
+            window.location.replace('/login?reason=session-expired');
+        }
         return data;
     } catch (error) {
         console.error('API Error:', error);
         showToast('Hitilafu ya mtandao', 'danger');
         return { success: false, message: 'Network error' };
+    }
+}
+
+function forceLoginPage(reason = 'session-expired') {
+    if (window.location.pathname.startsWith('/login')) return;
+    window.location.replace(`/login?reason=${encodeURIComponent(reason)}`);
+}
+
+async function ensureSessionOrLogin() {
+    try {
+        const result = await api('/api/auth/me');
+        if (!result || result.success === false || result.unauthorized || !result.user) {
+            forceLoginPage('session-expired');
+            return false;
+        }
+        return true;
+    } catch (_) {
+        forceLoginPage('session-expired');
+        return false;
     }
 }
 
@@ -216,9 +243,9 @@ async function initApp() {
         const authResult = await api('/api/auth/me');
         console.log('Auth result:', authResult);
         
-        if (!authResult.success) {
+        if (!authResult.success || authResult.unauthorized || !authResult.user) {
             console.log('Not authenticated, redirecting to login...');
-            window.location.replace('/login');
+            forceLoginPage('session-expired');
             return;
         }
         
@@ -246,6 +273,18 @@ async function initApp() {
 
         // Office PC: admin browser listens for sales and prints to Windows POS-80
         try { startBrowserReceiptAutoPrint(); } catch (e) { console.error('receipt auto-print', e); }
+
+        if ('serviceWorker' in navigator) {
+            try { navigator.serviceWorker.register('/sw.js'); } catch (e) { /* ignore */ }
+        }
+
+        // Re-check session when device wakes / tab focuses (expired → login page)
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                ensureSessionOrLogin();
+            }
+        });
+        window.addEventListener('focus', () => { ensureSessionOrLogin(); });
         
         console.log('App initialized successfully');
     } catch (error) {
@@ -267,7 +306,8 @@ function updateUserUI() {
     if (userName) userName.textContent = currentUser.fullName;
     if (userRole) {
         const roles = { 
-            admin: 'Msimamizi',
+            admin: 'Admin',
+            supervisor: 'Msimamizi',
             super_admin: 'Super Admin',
             cashier: 'Karani', 
             storekeeper: 'Mhifadhi Stoo',
@@ -347,13 +387,37 @@ function applyRolePermissions() {
     if (dashboardMenuItem && (role === 'storekeeper' || role === 'reception')) {
         dashboardMenuItem.style.display = 'none';
     }
+
+    // Supervisor (msimamizi mashineni): mill sidebar pages only — no shop Wateja / shop Madeni
+    if (role === 'supervisor') {
+        document.body.classList.add('supervisor-shell');
+        const millPages = new Set([
+            'mill', 'mill-manunuzi', 'mill-usagaji', 'mill-stoo', 'mill-pos',
+            'mill-mauzo', 'mill-wateja', 'mill-madeni', 'my-guide',
+        ]);
+        document.querySelectorAll('.menu-item[data-page]').forEach((item) => {
+            const p = item.dataset.page;
+            item.style.display = millPages.has(p) ? '' : 'none';
+        });
+    } else {
+        document.body.classList.remove('supervisor-shell');
+    }
     
-    // Hide menu items based on role
+    // Hide / show menu items based on role (must re-show allowed ones)
     document.querySelectorAll('[data-role]').forEach(el => {
-        const allowedRoles = el.dataset.role.split(',');
-        if (!allowedRoles.includes(role)) {
-            el.style.display = 'none';
-        }
+        const allowedRoles = el.dataset.role.split(',').map((r) => r.trim());
+        el.style.display = allowedRoles.includes(role) ? '' : 'none';
+    });
+
+    // Admin cannot assign mashineni supervisor / super_admin roles
+    syncUserRoleOptionsForActor();
+}
+
+function syncUserRoleOptionsForActor() {
+    const isSuper = currentUser && currentUser.role === 'super_admin';
+    document.querySelectorAll('#userRole option[data-superadmin-only="true"]').forEach((opt) => {
+        opt.hidden = !isSuper;
+        opt.disabled = !isSuper;
     });
 }
 
@@ -403,22 +467,69 @@ function initPageFromUrl() {
     if (currentUser && currentUser.role === 'reception') {
         if (page === 'dashboard' || page === '') page = 'pos';
     }
+    if (currentUser && currentUser.role === 'supervisor') {
+        if (page === 'dashboard' || page === '' || page === 'mill') page = 'mill-manunuzi';
+    }
     
     navigateTo(page, false);
 }
 
 // Navigate to page
+const MILL_SUB_PAGES = {
+    mill: 'manunuzi',
+    'mill-manunuzi': 'manunuzi',
+    'mill-usagaji': 'usagaji',
+    'mill-stoo': 'stoo',
+    'mill-pos': 'pos',
+    'mill-mauzo': 'mauzo',
+    'mill-wateja': 'wateja',
+    'mill-madeni': 'madeni',
+};
+
+function switchMillTab(tab) {
+    const map = {
+        manunuzi: 'millTabManunuzi',
+        usagaji: 'millTabUsagaji',
+        stoo: 'millTabStoo',
+        pos: 'millTabPos',
+        mauzo: 'millTabMauzo',
+        wateja: 'millTabWateja',
+        madeni: 'millTabMadeni',
+    };
+    const titles = {
+        manunuzi: 'Manunuzi',
+        usagaji: 'Usagaji',
+        stoo: 'Stoo',
+        pos: 'POS',
+        mauzo: 'Mauzo',
+        wateja: 'Wateja',
+        madeni: 'Madeni',
+    };
+    document.querySelectorAll('.mill-pane').forEach((el) => {
+        el.style.display = 'none';
+    });
+    const pane = document.getElementById(map[tab] || map.manunuzi);
+    if (pane) pane.style.display = '';
+    const heading = document.getElementById('millPageHeading');
+    if (heading) {
+        heading.innerHTML = `<i class="bi bi-gear-wide-connected me-2"></i>${titles[tab] || 'Mashineni'}`;
+    }
+}
+
 function navigateTo(page, updateUrl = true) {
     // Redirect settings sub-pages to the settings page
     const settingsSubPages = ['branches', 'logs'];
     const stockSubPages = ['products', 'categories'];
     let effectivePage = settingsSubPages.includes(page) ? 'settings' : page;
     if (stockSubPages.includes(page)) effectivePage = 'stock';
+    if (MILL_SUB_PAGES[page]) effectivePage = 'mill';
+    // Legacy /mill → Manunuzi
+    if (page === 'mill') page = 'mill-manunuzi';
 
-    // Update active menu item
+    // Update active menu item (highlight the sidebar subpage, not just page-mill)
     document.querySelectorAll('.menu-item').forEach(item => {
         item.classList.remove('active');
-        if (item.dataset.page === effectivePage) {
+        if (item.dataset.page === page || (effectivePage !== 'mill' && item.dataset.page === effectivePage)) {
             item.classList.add('active');
         }
     });
@@ -476,6 +587,14 @@ function navigateTo(page, updateUrl = true) {
         'supplier-statement': 'Taarifa ya Msambazaji',
         customers: 'Wateja',
         credits: 'Madeni',
+        mill: 'Manunuzi',
+        'mill-manunuzi': 'Manunuzi',
+        'mill-usagaji': 'Usagaji',
+        'mill-stoo': 'Stoo',
+        'mill-pos': 'POS',
+        'mill-mauzo': 'Mauzo',
+        'mill-wateja': 'Wateja',
+        'mill-madeni': 'Madeni',
         expenses: 'Matumizi',
         'ongoing-orders': 'Agizo za Endelea',
         'pending-orders': 'Agizo za Kuthibitisha',
@@ -548,6 +667,17 @@ async function loadPageData(page) {
             break;
         case 'customers':
             await loadCustomers();
+            break;
+        case 'mill':
+        case 'mill-manunuzi':
+        case 'mill-usagaji':
+        case 'mill-stoo':
+        case 'mill-pos':
+        case 'mill-mauzo':
+        case 'mill-wateja':
+        case 'mill-madeni':
+            switchMillTab(MILL_SUB_PAGES[page] || 'manunuzi');
+            await loadMillPage();
             break;
         case 'credits':
             // Check if user has permission (not reception)
@@ -722,6 +852,7 @@ function showStandardDashboard() {
     const page = document.getElementById('page-dashboard');
     const superRoot = document.getElementById('superAdminDashboard');
     if (!page) return;
+    document.body.classList.remove('superadmin-shell');
     [...page.children].forEach((el) => {
         el.style.display = el === superRoot ? 'none' : '';
     });
@@ -776,10 +907,10 @@ function renderSuperAdminDashboard(data) {
                     <div class="kpi-sub">${sales.count || 0} sales</div>
                 </div>
             </div>
-            <div class="col-6 col-xl-3">
+            <div class="col-6 col-xl-3">    
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.supplier_debt_total || 0)}</div>
-                    <div class="kpi-label">Wasapazaji debt</div>
+                    <div class="kpi-label">Wasambazaji debt</div>
                 </div>
             </div>
             <div class="col-6 col-xl-3">
@@ -788,6 +919,19 @@ function renderSuperAdminDashboard(data) {
                     <div class="kpi-label">Sales debt</div>
                 </div>
             </div>
+            <div class="col-6 col-xl-3">
+                <div class="kpi-card kpi-blue">
+                    <div class="kpi-value">${formatCurrency((data.mill || {}).pack_sales_total || 0)}</div>
+                    <div class="kpi-label">Mauzo ya Mashineni</div>
+                    <div class="kpi-sub">Sembe ${(data.mill || {}).sembe_kg || 0}kg · Dona ${(data.mill || {}).dona_kg || 0}kg</div>
+                </div>
+            </div>
+        </div>
+        <div class="row g-3 mb-3" id="superMillKpis">
+            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Mahindi (in)</div><div class="fs-5 fw-bold">${Number((data.mill || {}).maize_kg_in || 0).toLocaleString()} kg</div></div></div>
+            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Processed</div><div class="fs-5 fw-bold">${Number((data.mill || {}).maize_kg_processed || 0).toLocaleString()} kg</div></div></div>
+            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Deni mawakala</div><div class="fs-5 fw-bold">${formatCurrency((data.mill || {}).agent_debt_open || 0)}</div></div></div>
+            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Deni wanunuzi unga</div><div class="fs-5 fw-bold">${formatCurrency((data.mill || {}).buyer_debt_open || 0)}</div></div></div>
         </div>
         <div class="row g-3 mb-3">
             <div class="col-12 col-lg-4">
@@ -800,16 +944,31 @@ function renderSuperAdminDashboard(data) {
             </div>
             <div class="col-12 col-lg-8">
                 <div class="data-card h-100">
-                    <div class="data-card-header"><h5 class="mb-0">Statements</h5></div>
+                    <div class="data-card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">Madeni</h5>
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="navigateTo('credits', true)">
+                            Fungua Madeni
+                        </button>
+                    </div>
                     <div class="p-3">
-                        <p class="mb-2"><strong>${escHtml(statements.title || 'Supplier statements')}</strong></p>
-                        <p class="mb-0">${escHtml(statements.description || '')}</p>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span>Deni la mauzo (wateja)</span>
+                            <strong>${formatCurrency(data.sales_debt_total || 0)}</strong>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span>Deni la wasambazaji</span>
+                            <strong>${formatCurrency(data.supplier_debt_total || 0)}</strong>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span>Deni mashineni (mawakala + wanunuzi)</span>
+                            <strong>${formatCurrency(((data.mill || {}).agent_debt_open || 0) + ((data.mill || {}).buyer_debt_open || 0))}</strong>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
         <div class="data-card mb-3">
-            <div class="data-card-header"><h5 class="mb-0">Wasapazaji</h5></div>
+            <div class="data-card-header"><h5 class="mb-0">Wasambazaji</h5></div>
             <div class="table-responsive">
                 <table class="table table-hover mb-0">
                     <thead>
@@ -824,7 +983,7 @@ function renderSuperAdminDashboard(data) {
         <div class="row g-3">
             <div class="col-12 col-lg-6">
                 <div class="data-card h-100">
-                    <div class="data-card-header"><h5 class="mb-0">Debts from wasapazaji</h5></div>
+                    <div class="data-card-header"><h5 class="mb-0">Debts from wasambazaji</h5></div>
                     <div class="table-responsive">
                         <table class="table mb-0">
                             <thead><tr><th>Supplier</th><th>Phone</th><th class="text-end">Open deni</th></tr></thead>
@@ -852,16 +1011,23 @@ async function loadSuperAdminDashboard() {
     const page = document.getElementById('page-dashboard');
     const superRoot = document.getElementById('superAdminDashboard');
     if (!page || !superRoot) return;
+    document.body.classList.add('superadmin-shell');
+    document.body.classList.remove('supervisor-shell');
     [...page.children].forEach((el) => {
         el.style.display = el === superRoot ? 'block' : 'none';
     });
     superRoot.innerHTML = '<p class="text-muted p-3 mb-0">Loading…</p>';
-    const result = await api('/api/dashboard/super');
+    const [result, mill] = await Promise.all([
+        api('/api/dashboard/super'),
+        api('/api/mill/dashboard'),
+    ]);
     if (!result.success) {
         superRoot.innerHTML = `<p class="text-danger p-3 mb-0">${escHtml(result.message || 'Failed to load')}</p>`;
         return;
     }
-    superRoot.innerHTML = renderSuperAdminDashboard(result.data || {});
+    const data = result.data || {};
+    if (mill.success) data.mill = mill.data || mill;
+    superRoot.innerHTML = renderSuperAdminDashboard(data);
 }
 
 // Browser-side office printing (no Node agent).
@@ -2397,6 +2563,8 @@ function showSupplierPaymentModal(supplierId, supplierName, currentDebt) {
     document.getElementById('supplierPaymentMethodOther').value = '';
     document.getElementById('supplierPaymentReference').value = '';
     document.getElementById('supplierPaymentNotes').value = '';
+    const receiptInput = document.getElementById('supplierPaymentReceipt');
+    if (receiptInput) receiptInput.value = '';
     
     // Load payment methods
     populateSupplierPaymentMethods();
@@ -2476,7 +2644,6 @@ async function saveSupplierPayment() {
         return;
     }
     
-    // Get current debt to validate
     const currentDebtText = document.getElementById('supplierPaymentCurrentDebt').value;
     const currentDebt = parseFloat(currentDebtText.replace(/[^\d.]/g, '')) || 0;
     
@@ -2493,29 +2660,428 @@ async function saveSupplierPayment() {
         }
         paymentMethod = otherMethod.toLowerCase().trim().replace(/\s+/g, '_');
     }
-    
-    const data = {
-        supplierId: supplierId,
-        amount: amount,
-        paymentMethod: paymentMethod,
-        reference: reference || `PAY-${Date.now()}`,
-        notes: notes || `Malipo ya deni la msambazaji`
-    };
-    
-    const result = await api('/api/supplier-payments', {
-        method: 'POST',
-        body: JSON.stringify(data)
-    });
-    
-    if (result.success) {
-        const newBalance = result.data?.newBalance || 0;
+
+    const fd = new FormData();
+    fd.append('supplier_id', supplierId);
+    fd.append('amount', String(amount));
+    fd.append('payment_method', paymentMethod);
+    fd.append('reference', reference || `PAY-${Date.now()}`);
+    fd.append('notes', notes || 'Malipo ya deni la msambazaji');
+    const file = document.getElementById('supplierPaymentReceipt')?.files?.[0];
+    if (file) fd.append('receipt', file);
+
+    try {
+        const res = await fetch('/api/suppliers/payments', {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+        });
+        const json = await res.json();
+        if (!res.ok || json.success === false) {
+            showToast(json.message || 'Hitilafu katika kuingiza malipo', 'danger');
+            return;
+        }
+        const newBalance = json.data?.new_balance ?? json.data?.newBalance ?? 0;
         showToast(`Malipo yameingizwa. Deni jipya: ${formatCurrency(newBalance)}`, 'success');
         bootstrap.Modal.getInstance(document.getElementById('supplierPaymentModal')).hide();
         document.getElementById('supplierPaymentForm').reset();
-        await loadSuppliers(); // Reload to show updated debt
-    } else {
-        showToast(result.message || 'Hitilafu katika kuingiza malipo', 'danger');
+        const receiptInput = document.getElementById('supplierPaymentReceipt');
+        if (receiptInput) receiptInput.value = '';
+        await loadSuppliers();
+    } catch (e) {
+        showToast('Hitilafu ya mtandao', 'danger');
     }
+}
+
+function printDebtsStatement() {
+    window.open('/api/debts/statement', '_blank', 'noopener');
+}
+
+// =========================
+// MILL / Mashineni
+// =========================
+let millPosCart = [];
+let millProductsCache = [];
+let millBuyersCache = [];
+
+function toggleMillCreditDays(kind) {
+    if (kind === 'intake') {
+        const wrap = document.getElementById('millIntakeCreditDaysWrap');
+        const type = document.getElementById('millIntakePayType')?.value;
+        if (wrap) wrap.style.display = type === 'credit' ? '' : 'none';
+    } else {
+        const wrap = document.getElementById('millSaleCreditDaysWrap');
+        const type = document.getElementById('millPosPayType')?.value || document.getElementById('millSalePayType')?.value;
+        if (wrap) wrap.style.display = type === 'credit' ? '' : 'none';
+    }
+}
+
+function millList(result) {
+    if (!result || result.success === false) return [];
+    const d = result.data;
+    if (Array.isArray(d)) return d;
+    if (d && Array.isArray(d.data)) return d.data;
+    return [];
+}
+
+async function loadMillPage() {
+    await Promise.all([
+        loadMillManunuzi(),
+        loadMillBatches(),
+        loadMillStoo(),
+        loadMillMauzo(),
+        loadMillBuyers(),
+        loadMillDebts(),
+    ]);
+    renderMillPosShelf();
+}
+
+async function loadMillManunuzi() {
+    const intakes = await api('/api/mill/intakes');
+    const intakesBody = document.getElementById('millIntakesBody');
+    if (!intakesBody) return;
+    const intakeRows = millList(intakes);
+    intakesBody.innerHTML = intakeRows.map((r) => `
+        <tr>
+            <td>${escHtml(r.agent_name || r.agentName || '—')}</td>
+            <td>${Number(r.maize_kg || 0).toLocaleString()} kg</td>
+            <td>${formatCurrency(r.total_cost || 0)}</td>
+            <td>${escHtml(r.payment_type || '')}${r.credit_days ? ` (${r.credit_days}d)` : ''}</td>
+            <td>${r.due_date ? formatDate(r.due_date) : '—'}</td>
+            <td>${escHtml(r.status || '')}</td>
+        </tr>
+    `).join('') || '<tr><td colspan="6" class="text-muted text-center">Hakuna manunuzi</td></tr>';
+}
+
+async function loadMillBatches() {
+    const batches = await api('/api/mill/batches');
+    const batchesBody = document.getElementById('millBatchesBody');
+    if (!batchesBody) return;
+    const batchRows = millList(batches);
+    batchesBody.innerHTML = batchRows.map((r) => `
+        <tr>
+            <td>${Number(r.maize_kg_used || 0).toLocaleString()} kg</td>
+            <td>${Number(r.sembe_kg || 0).toLocaleString()} kg</td>
+            <td>${Number(r.dona_kg || 0).toLocaleString()} kg</td>
+            <td>${formatDateTime(r.created_at)}</td>
+        </tr>
+    `).join('') || '<tr><td colspan="4" class="text-muted text-center">Hakuna usagaji</td></tr>';
+}
+
+async function loadMillStoo() {
+    const products = await api('/api/mill/products');
+    millProductsCache = millList(products);
+    const body = document.getElementById('millProductsBody');
+    const sel = document.getElementById('millRestockProduct');
+    if (body) {
+        body.innerHTML = millProductsCache.map((p) => `
+            <tr>
+                <td>${escHtml((p.product_type || '').toUpperCase())}</td>
+                <td>${p.pack_kg}kg</td>
+                <td>${p.stock}</td>
+                <td>${formatCurrency(p.unit_price || 0)}</td>
+            </tr>
+        `).join('') || '<tr><td colspan="4" class="text-muted text-center">Hakuna bidhaa</td></tr>';
+    }
+    if (sel) {
+        sel.innerHTML = millProductsCache.map((p) =>
+            `<option value="${p.id}">${escHtml(p.label || (p.product_type + ' ' + p.pack_kg + 'kg'))} (${p.stock})</option>`
+        ).join('');
+    }
+}
+
+function renderMillPosShelf() {
+    const wrap = document.getElementById('millPosProducts');
+    if (!wrap) return;
+    wrap.innerHTML = millProductsCache.filter((p) => p.is_active !== false).map((p) => `
+        <div class="col-6 col-md-4">
+            <button type="button" class="btn btn-outline-primary w-100 text-start mb-1" onclick="addMillPosItem(${p.id})">
+                <div class="fw-semibold">${escHtml(p.label || '')}</div>
+                <div class="small">${formatCurrency(p.unit_price || 0)} · stoo ${p.stock}</div>
+            </button>
+        </div>
+    `).join('') || '<p class="text-muted">Hakuna bidhaa ya unga</p>';
+    renderMillPosCart();
+}
+
+function addMillPosItem(productId) {
+    const p = millProductsCache.find((x) => String(x.id) === String(productId));
+    if (!p) return;
+    const line = millPosCart.find((x) => String(x.mill_product_id) === String(productId));
+    if (line) {
+        if (line.pack_count + 1 > (p.stock || 0)) {
+            showToast('Stoo haitoshi', 'danger');
+            return;
+        }
+        line.pack_count += 1;
+    } else {
+        if ((p.stock || 0) < 1) {
+            showToast('Stoo haitoshi', 'danger');
+            return;
+        }
+        millPosCart.push({
+            mill_product_id: p.id,
+            label: p.label,
+            pack_count: 1,
+            unit_price: Number(p.unit_price || 0),
+        });
+    }
+    renderMillPosCart();
+}
+
+function changeMillPosQty(productId, delta) {
+    const line = millPosCart.find((x) => String(x.mill_product_id) === String(productId));
+    if (!line) return;
+    line.pack_count += delta;
+    if (line.pack_count <= 0) {
+        millPosCart = millPosCart.filter((x) => String(x.mill_product_id) !== String(productId));
+    }
+    renderMillPosCart();
+}
+
+function renderMillPosCart() {
+    const el = document.getElementById('millPosCart');
+    const totalEl = document.getElementById('millPosTotal');
+    if (!el) return;
+    if (!millPosCart.length) {
+        el.innerHTML = '<span class="text-muted">Hakuna bidhaa</span>';
+        if (totalEl) totalEl.textContent = formatCurrency(0);
+        return;
+    }
+    el.innerHTML = millPosCart.map((l) => `
+        <div class="d-flex justify-content-between align-items-center border-bottom py-1">
+            <div>${escHtml(l.label)} × ${l.pack_count}</div>
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-secondary" onclick="changeMillPosQty(${l.mill_product_id}, -1)">−</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="changeMillPosQty(${l.mill_product_id}, 1)">+</button>
+            </div>
+        </div>
+    `).join('');
+    const total = millPosCart.reduce((s, l) => s + l.pack_count * l.unit_price, 0);
+    if (totalEl) totalEl.textContent = formatCurrency(total);
+}
+
+async function submitMillPosCheckout() {
+    if (!millPosCart.length) {
+        showToast('Weka bidhaa kwenye kikapu', 'danger');
+        return;
+    }
+    const paymentType = document.getElementById('millPosPayType')?.value || 'cash';
+    const body = {
+        payment_type: paymentType,
+        mill_buyer_id: document.getElementById('millPosBuyer')?.value || null,
+        buyer_name: document.getElementById('millPosBuyerName')?.value?.trim() || null,
+        buyer_phone: document.getElementById('millPosBuyerPhone')?.value?.trim() || null,
+        items: millPosCart.map((l) => ({
+            mill_product_id: l.mill_product_id,
+            pack_count: l.pack_count,
+            unit_price: l.unit_price,
+        })),
+    };
+    if (paymentType === 'credit') {
+        body.credit_days = Number(document.getElementById('millSaleCreditDays')?.value || 7);
+        if (!body.mill_buyer_id && !body.buyer_name) {
+            showToast('Chagua au andika mnunuzi kwa deni', 'danger');
+            return;
+        }
+    }
+    if (!body.mill_buyer_id) delete body.mill_buyer_id;
+    const result = await api('/api/mill/pack-sales', { method: 'POST', body: JSON.stringify(body) });
+    if (result.success === false) {
+        showToast(result.message || 'Hitilafu', 'danger');
+        return;
+    }
+    showToast('Mauzo yamehifadhiwa');
+    millPosCart = [];
+    await loadMillStoo();
+    await loadMillMauzo();
+    await loadMillBuyers();
+    await loadMillDebts();
+    renderMillPosShelf();
+}
+
+async function loadMillMauzo() {
+    const params = new URLSearchParams();
+    const type = document.getElementById('millMauzoType')?.value;
+    const kg = document.getElementById('millMauzoKg')?.value;
+    const from = document.getElementById('millMauzoFrom')?.value;
+    const to = document.getElementById('millMauzoTo')?.value;
+    if (type) params.set('product_type', type);
+    if (kg) params.set('pack_kg', kg);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const qs = params.toString() ? `?${params}` : '';
+    const sales = await api('/api/mill/pack-sales' + qs);
+    const salesBody = document.getElementById('millSalesBody');
+    if (!salesBody) return;
+    const saleRows = millList(sales);
+    salesBody.innerHTML = saleRows.map((r) => `
+        <tr>
+            <td>${r.created_at ? formatDateTime(r.created_at) : '—'}</td>
+            <td>${escHtml(r.buyer_name || '—')}</td>
+            <td>${escHtml(r.product_type || '')}</td>
+            <td>${r.pack_kg || ''}kg</td>
+            <td>${r.pack_count || 0}</td>
+            <td>${formatCurrency(r.total || 0)}</td>
+            <td>${escHtml(r.payment_type || '')}${r.credit_days ? ` (${r.credit_days}d)` : ''}</td>
+        </tr>
+    `).join('') || '<tr><td colspan="7" class="text-muted text-center">Hakuna mauzo</td></tr>';
+}
+
+async function loadMillBuyers() {
+    const res = await api('/api/mill/buyers');
+    millBuyersCache = millList(res);
+    const body = document.getElementById('millBuyersBody');
+    const sel = document.getElementById('millPosBuyer');
+    if (body) {
+        body.innerHTML = millBuyersCache.map((b) => `
+            <tr>
+                <td>${escHtml(b.name || '')}</td>
+                <td>${escHtml(b.phone || '—')}</td>
+                <td>${formatCurrency(b.open_debt_balance || 0)}</td>
+                <td>${escHtml(b.notes || '')}</td>
+            </tr>
+        `).join('') || '<tr><td colspan="4" class="text-muted text-center">Hakuna wateja wa mashineni</td></tr>';
+    }
+    if (sel) {
+        const cur = sel.value;
+        sel.innerHTML = '<option value="">— Mnunuzi (hiari / deni) —</option>' +
+            millBuyersCache.map((b) => `<option value="${b.id}">${escHtml(b.name)}${b.phone ? ' · ' + escHtml(b.phone) : ''}</option>`).join('');
+        if (cur) sel.value = cur;
+    }
+}
+
+async function submitMillBuyer(e) {
+    e.preventDefault();
+    const body = {
+        name: document.getElementById('millBuyerNameField').value.trim(),
+        phone: document.getElementById('millBuyerPhoneField').value.trim() || null,
+        notes: document.getElementById('millBuyerNotesField').value.trim() || null,
+    };
+    const result = await api('/api/mill/buyers', { method: 'POST', body: JSON.stringify(body) });
+    if (result.success === false) {
+        showToast(result.message || 'Hitilafu', 'danger');
+        return false;
+    }
+    showToast('Mnunuzi ameongezwa');
+    document.getElementById('millBuyerForm').reset();
+    await loadMillBuyers();
+    return false;
+}
+
+async function loadMillDebts() {
+    const res = await api('/api/mill/debts?status=open');
+    const body = document.getElementById('millDebtsBody');
+    if (!body) return;
+    const rows = millList(res);
+    body.innerHTML = rows.map((d) => `
+        <tr>
+            <td>${escHtml(d.buyer?.name || '—')}</td>
+            <td>${formatCurrency(d.amount || 0)}</td>
+            <td class="text-danger">${formatCurrency(d.balance || 0)}</td>
+            <td>${d.due_date ? formatDate(d.due_date) : '—'}</td>
+            <td>${escHtml(d.status || '')}</td>
+            <td><button class="btn btn-sm btn-success" onclick="openMillDebtPay(${d.id}, ${d.balance || 0})">Lipa</button></td>
+        </tr>
+    `).join('') || '<tr><td colspan="6" class="text-muted text-center">Hakuna deni</td></tr>';
+}
+
+function openMillDebtPay(id, balance) {
+    document.getElementById('millDebtPayId').value = id;
+    document.getElementById('millDebtPayAmount').value = balance || '';
+    document.getElementById('millDebtPayReceipt').value = '';
+    new bootstrap.Modal(document.getElementById('millDebtPayModal')).show();
+}
+
+async function submitMillDebtPay() {
+    const id = document.getElementById('millDebtPayId').value;
+    const amount = parseFloat(document.getElementById('millDebtPayAmount').value || '0');
+    if (!id || !(amount > 0)) {
+        showToast('Weka kiasi', 'danger');
+        return;
+    }
+    const fd = new FormData();
+    fd.append('amount', String(amount));
+    fd.append('payment_method', document.getElementById('millDebtPayMethod').value || 'cash');
+    const file = document.getElementById('millDebtPayReceipt')?.files?.[0];
+    if (file) fd.append('receipt', file);
+    const res = await fetch(`/api/mill/debts/${id}/pay`, { method: 'POST', body: fd, credentials: 'same-origin' });
+    const json = await res.json();
+    if (!res.ok || json.success === false) {
+        showToast(json.message || 'Hitilafu', 'danger');
+        return;
+    }
+    showToast('Malipo yamepokelewa');
+    bootstrap.Modal.getInstance(document.getElementById('millDebtPayModal'))?.hide();
+    await loadMillDebts();
+    await loadMillBuyers();
+}
+
+async function submitMillIntake(e) {
+    e.preventDefault();
+    const paymentType = document.getElementById('millIntakePayType').value;
+    const body = {
+        agent_name: document.getElementById('millAgentName').value.trim(),
+        maize_kg: Number(document.getElementById('millMaizeKg').value),
+        unit_cost: Number(document.getElementById('millUnitCost').value || 0),
+        payment_type: paymentType,
+    };
+    if (paymentType === 'credit') {
+        body.credit_days = Number(document.getElementById('millIntakeCreditDays').value || 7);
+    }
+    const result = await api('/api/mill/intakes', { method: 'POST', body: JSON.stringify(body) });
+    if (result.success === false) {
+        showToast(result.message || 'Hitilafu', 'danger');
+        return false;
+    }
+    showToast('Manunuzi yamehifadhiwa');
+    document.getElementById('millIntakeForm').reset();
+    toggleMillCreditDays('intake');
+    await loadMillManunuzi();
+    return false;
+}
+
+async function submitMillBatch(e) {
+    e.preventDefault();
+    const body = {
+        maize_kg_used: Number(document.getElementById('millBatchMaize').value),
+        sembe_kg: Number(document.getElementById('millBatchSembe').value || 0),
+        dona_kg: Number(document.getElementById('millBatchDona').value || 0),
+        sembe_pack_kg: Number(document.getElementById('millBatchSembePack')?.value || 25),
+        dona_pack_kg: Number(document.getElementById('millBatchDonaPack')?.value || 25),
+    };
+    const result = await api('/api/mill/batches', { method: 'POST', body: JSON.stringify(body) });
+    if (result.success === false) {
+        showToast(result.message || 'Hitilafu', 'danger');
+        return false;
+    }
+    showToast('Usagaji umerekodiwa — stoo imesasishwa');
+    document.getElementById('millBatchForm').reset();
+    await loadMillBatches();
+    await loadMillStoo();
+    renderMillPosShelf();
+    return false;
+}
+
+async function submitMillRestock(e) {
+    e.preventDefault();
+    const body = {
+        mill_product_id: Number(document.getElementById('millRestockProduct').value),
+        quantity: Number(document.getElementById('millRestockQty').value),
+        notes: document.getElementById('millRestockNotes').value.trim() || null,
+    };
+    const price = document.getElementById('millRestockPrice').value;
+    if (price !== '') body.unit_price = Number(price);
+    const result = await api('/api/mill/products/restock', { method: 'POST', body: JSON.stringify(body) });
+    if (result.success === false) {
+        showToast(result.message || 'Hitilafu', 'danger');
+        return false;
+    }
+    showToast('Stoo imeongezwa');
+    document.getElementById('millRestockForm').reset();
+    await loadMillStoo();
+    renderMillPosShelf();
+    return false;
 }
 
 // =========================
@@ -2782,7 +3348,10 @@ async function loadCredits() {
         api('/api/settings')
     ]);
     
-    if (!creditsResult.success) return;
+    if (!creditsResult.success) {
+        showToast(creditsResult.message || 'Imeshindikana kupakia madeni', 'danger');
+        return;
+    }
     const credits = creditsResult.data || [];
     
     const tbody = document.getElementById('creditsTableBody');
@@ -3161,11 +3730,24 @@ async function deleteExpense(id) {
 // =========================
 async function loadUsers() {
     const result = await api('/api/users');
-    if (!result.success) return;
-    
-    const users = result.data || [];
-    allUsers = [...users]; // Store original data for search
-    
+    if (!result || result.success === false) {
+        showToast(result?.message || 'Imeshindikana kupakia watumiaji', 'danger');
+        allUsers = [];
+        renderUsersTable();
+        return;
+    }
+
+    let users = result.data;
+    if (users && !Array.isArray(users) && Array.isArray(users.data)) {
+        users = users.data;
+    }
+    if (!Array.isArray(users)) users = [];
+
+    // Shop admin does not manage mashineni supervisor / super_admin accounts
+    if (currentUser && currentUser.role !== 'super_admin') {
+        users = users.filter((u) => !['supervisor', 'super_admin'].includes(u.role));
+    }
+    allUsers = users.slice();
     renderUsersTable();
 }
 
@@ -3200,7 +3782,9 @@ function renderUsersTableWithData(users) {
     }
     
     const roleLabels = {
-        admin: 'Msimamizi',
+        admin: 'Admin',
+        supervisor: 'Msimamizi',
+        super_admin: 'Super Admin',
         cashier: 'Karani',
         storekeeper: 'Mhifadhi Stoo',
         reception: 'Reception',
@@ -3265,6 +3849,7 @@ function showAddUserModal() {
     document.getElementById('userModalLabel').textContent = 'Ongeza Mtumiaji';
     // Remove any temporarily-added hidden role options from a previous edit
     document.querySelectorAll('#userRole option[data-hidden="true"]').forEach(o => o.remove());
+    syncUserRoleOptionsForActor();
     loadBranchOptions('userBranch');
     new bootstrap.Modal(document.getElementById('userModal')).show();
 }
@@ -3284,6 +3869,7 @@ async function editUser(id) {
     document.getElementById('userFullName').value = user.fullName;
     document.getElementById('userEmail').value = user.email || '';
     document.getElementById('userPhone').value = user.phone || '';
+    syncUserRoleOptionsForActor();
     document.getElementById('userRole').value = user.role;
     // If user has a hidden role (reception/store_viewer), temporarily add it so it shows correctly
     const roleSelect = document.getElementById('userRole');
@@ -3294,6 +3880,11 @@ async function editUser(id) {
         opt.textContent = labels[user.role] || user.role;
         opt.dataset.hidden = 'true';
         roleSelect.appendChild(opt);
+    }
+    // Admin cannot edit supervisor / super_admin accounts
+    if (currentUser && currentUser.role !== 'super_admin' && ['supervisor', 'super_admin'].includes(user.role)) {
+        showToast('Akaunti hii inaweza kuhaririwa na super admin pekee', 'warning');
+        return;
     }
     roleSelect.value = user.role;
     document.getElementById('userStatus').value = user.status;
@@ -4137,6 +4728,10 @@ async function loadSettings() {
     if (paperEl) paperEl.value = String(settings.receiptPaperMm) === '80' ? '80' : '58';
     const skipEl = document.getElementById('settingSkipBuiltinPrinter');
     if (skipEl) skipEl.checked = !!settings.skipBuiltinPrinter;
+    const netHost = document.getElementById('settingNetworkPrinterHost');
+    if (netHost) netHost.value = settings.networkPrinterHost || settings.network_printer_host || '';
+    const netPort = document.getElementById('settingNetworkPrinterPort');
+    if (netPort) netPort.value = String(settings.networkPrinterPort || settings.network_printer_port || 9100);
 }
 
 async function saveSettings() {
@@ -4152,7 +4747,9 @@ async function saveSettings() {
         taxRate: parseFloat(document.getElementById('settingTaxRate').value),
         receiptFooter: document.getElementById('settingReceiptFooter').value,
         receiptPaperMm: Number(document.getElementById('settingReceiptPaper')?.value) === 80 ? 80 : 58,
-        skipBuiltinPrinter: !!document.getElementById('settingSkipBuiltinPrinter')?.checked
+        skipBuiltinPrinter: !!document.getElementById('settingSkipBuiltinPrinter')?.checked,
+        networkPrinterHost: (document.getElementById('settingNetworkPrinterHost')?.value || '').trim() || null,
+        networkPrinterPort: parseInt(document.getElementById('settingNetworkPrinterPort')?.value, 10) || 9100,
     };
     
     const result = await api('/api/settings', { 
@@ -4393,6 +4990,12 @@ function renderCart() {
     }
 }
 
+function togglePosCreditDays() {
+    const wrap = document.getElementById('posCreditDaysContainer');
+    const checked = document.getElementById('posIsCredit')?.checked;
+    if (wrap) wrap.style.display = checked ? '' : 'none';
+}
+
 async function completeSale() {
     if (cart.length === 0) {
         showToast('Hakuna bidhaa kwenye kikapu', 'danger');
@@ -4405,6 +5008,8 @@ async function completeSale() {
     const discount = parseFloat(document.getElementById('posDiscount').value) || 0;
     const isCredit = document.getElementById('posIsCredit').checked;
     const creditRequest = document.getElementById('posCreditRequest')?.checked || false;
+    const creditDaysEl = document.querySelector('input[name="posCreditDays"]:checked');
+    const creditDays = creditDaysEl ? Number(creditDaysEl.value) : 7;
     
     // Reception role: check if credit request needs customer
     if (currentUser && currentUser.role === 'reception' && creditRequest && !customerId) {
@@ -4432,6 +5037,7 @@ async function completeSale() {
         isCredit: (currentUser && currentUser.role === 'reception') ? false : isCredit, // Reception can't create credit sales directly
         creditRequest: (currentUser && currentUser.role === 'reception') ? creditRequest : false // Reception can request credit
     };
+    if (data.isCredit) data.credit_days = creditDays;
     
     const result = await api('/api/sales', { 
         method: 'POST', 
@@ -4445,6 +5051,7 @@ async function completeSale() {
         document.getElementById('posCustomer').value = '';
         document.getElementById('posCustomerSearch').value = '';
         document.getElementById('posIsCredit').checked = false;
+        togglePosCreditDays();
         if (document.getElementById('posCreditRequest')) {
             document.getElementById('posCreditRequest').checked = false;
         }

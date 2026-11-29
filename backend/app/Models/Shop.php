@@ -13,7 +13,9 @@ class Shop extends Model
     protected $fillable = [
         'name', 'address', 'phone', 'email', 'tax_rate', 'currency',
         'tin', 'vrn', 'mobile', 'location', 'tax_office', 'serial_prefix',
-        'receipt_footer', 'receipt_paper_mm', 'skip_builtin_printer', 'status', 'theme_id', 'legacy_id',
+        'receipt_footer', 'receipt_paper_mm', 'skip_builtin_printer',
+        'network_printer_host', 'network_printer_port',
+        'status', 'theme_id', 'legacy_id',
     ];
 
     protected function casts(): array
@@ -22,6 +24,7 @@ class Shop extends Model
             'tax_rate' => 'float',
             'receipt_paper_mm' => 'integer',
             'skip_builtin_printer' => 'boolean',
+            'network_printer_port' => 'integer',
         ];
     }
 
@@ -59,6 +62,10 @@ class Shop extends Model
             'receipt_footer' => $this->receipt_footer,
             'receipt_paper_mm' => (int) ($this->receipt_paper_mm ?: 58) === 80 ? 80 : 58,
             'skip_builtin_printer' => (bool) $this->skip_builtin_printer,
+            'network_printer_host' => $this->network_printer_host
+                ? trim((string) $this->network_printer_host)
+                : null,
+            'network_printer_port' => (int) ($this->network_printer_port ?: 9100),
             'status' => $this->status,
             'theme_id' => $this->normalizedThemeId(),
             'branches_count' => $this->branches()->count(),

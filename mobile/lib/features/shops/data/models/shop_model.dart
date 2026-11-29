@@ -19,6 +19,8 @@ class ShopModel extends ShopEntity {
     super.themeId = 'classic',
     super.receiptPaperMm = 58,
     super.skipBuiltinPrinter = false,
+    super.networkPrinterHost,
+    super.networkPrinterPort = 9100,
     super.manager,
     super.ownerName,
     super.ownerEmail,
@@ -92,6 +94,11 @@ class ShopModel extends ShopEntity {
           raw['skipBuiltinPrinter'] == true ||
           raw['skip_builtin_printer'] == 1 ||
           raw['skipBuiltinPrinter'] == 1,
+      networkPrinterHost: (raw['network_printer_host'] ?? raw['networkPrinterHost'])
+          ?.toString()
+          .trim(),
+      networkPrinterPort:
+          asInt(raw['network_printer_port'] ?? raw['networkPrinterPort']) ?? 9100,
       manager: ownerName,
       ownerName: ownerName,
       ownerEmail: ownerEmail,
@@ -126,6 +133,8 @@ class ShopModel extends ShopEntity {
         'theme_id': themeId,
         'receipt_paper_mm': receiptPaperMm,
         'skip_builtin_printer': skipBuiltinPrinter,
+        'network_printer_host': networkPrinterHost,
+        'network_printer_port': networkPrinterPort,
         'manager_name': manager,
         'owner_name': ownerName,
         'owner_email': ownerEmail,

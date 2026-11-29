@@ -99,7 +99,7 @@ class _SuperAdminDashboardPageState extends State<SuperAdminDashboardPage> {
                     ),
                     const SizedBox(height: 8),
                     _Stat(
-                      label: 'Wasapazaji debt',
+                      label: 'Wasambazaji debt',
                       value: CurrencyFormatter.format(
                         (_data['supplier_debt_total'] as num?) ?? 0,
                       ),
@@ -142,7 +142,7 @@ class _SuperAdminDashboardPageState extends State<SuperAdminDashboardPage> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Wasapazaji',
+                      'Wasambazaji',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
@@ -163,7 +163,7 @@ class _SuperAdminDashboardPageState extends State<SuperAdminDashboardPage> {
                       ),
                     const SizedBox(height: 16),
                     Text(
-                      'Debts from wasapazaji',
+                      'Debts from wasambazaji',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     ..._debtTiles(supplierDebts, empty: 'No supplier debt.'),

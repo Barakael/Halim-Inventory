@@ -13,9 +13,16 @@ class StaffController extends Controller
 {
     public function index(Request $request)
     {
+        // Shop-scoped list. Super admin sees supervisor/super_admin rows too;
+        // shop admin does not (those accounts are managed only by super admin).
+        $roles = ['cashier', 'storekeeper', 'owner', 'admin', 'super_admin', 'supervisor'];
+        if (! $this->actorIsSuperAdmin($request)) {
+            $roles = ['cashier', 'storekeeper', 'owner', 'admin'];
+        }
+
         $staff = User::where('shop_id', $request->user()->shop_id)
             ->with('branch')
-            ->whereIn('role', ['cashier', 'storekeeper', 'owner', 'admin', 'super_admin'])
+            ->whereIn('role', $roles)
             ->orderBy('name')
             ->get()
             ->map(fn (User $u) => $this->toApi($u));
@@ -35,6 +42,9 @@ class StaffController extends Controller
             'role' => 'nullable|string|max:50',
         ]);
 
+        $role = $data['role'] ?? 'cashier';
+        $this->assertCanAssignRole($request, $role);
+
         $shopId = $request->user()->shop_id;
         $branchId = $this->resolveBranch($shopId, $data['branch_id'] ?? null);
         $requestedUsername = trim((string) ($data['username'] ?? ''));
@@ -50,7 +60,7 @@ class StaffController extends Controller
             'email' => $data['email'],
             'phone' => $data['phone'] ?? null,
             'password' => $data['password'],
-            'role' => $data['role'] ?? 'cashier',
+            'role' => $role,
             'status' => 'active',
         ]);
 
@@ -60,6 +70,10 @@ class StaffController extends Controller
     public function update(Request $request, string $id)
     {
         $user = User::where('shop_id', $request->user()->shop_id)->where('id', $id)->firstOrFail();
+        if (! $this->actorIsSuperAdmin($request) && in_array($user->role, ['supervisor', 'super_admin'], true)) {
+            abort(403, 'Akaunti hii inaweza kuhaririwa na super admin pekee.');
+        }
+
         $data = $request->validate([
             'name' => 'sometimes|required|string|max:255',
             'email' => [
@@ -76,6 +90,10 @@ class StaffController extends Controller
             'role' => 'nullable|string|max:50',
             'status' => 'nullable|string|max:50',
         ]);
+
+        if (array_key_exists('role', $data)) {
+            $this->assertCanAssignRole($request, (string) $data['role']);
+        }
 
         if (array_key_exists('branch_id', $data)) {
             $user->branch_id = $this->resolveBranch($request->user()->shop_id, $data['branch_id']);
@@ -102,10 +120,25 @@ class StaffController extends Controller
         if ($user->id === $request->user()->id) {
             return response()->json(['message' => 'Cannot delete yourself.'], 422);
         }
+        if (! $this->actorIsSuperAdmin($request) && in_array($user->role, ['supervisor', 'super_admin'], true)) {
+            abort(403, 'Akaunti hii inaweza kufutwa na super admin pekee.');
+        }
         $user->tokens()->delete();
         $user->delete();
 
         return response()->json(['message' => 'Deleted']);
+    }
+
+    private function actorIsSuperAdmin(Request $request): bool
+    {
+        return strtolower(trim((string) ($request->user()->role ?? ''))) === 'super_admin';
+    }
+
+    private function assertCanAssignRole(Request $request, string $role): void
+    {
+        if (in_array($role, ['supervisor', 'super_admin'], true) && ! $this->actorIsSuperAdmin($request)) {
+            abort(403, 'Role hii ni ya super admin pekee.');
+        }
     }
 
     private function resolveBranch(int $shopId, mixed $id): ?int

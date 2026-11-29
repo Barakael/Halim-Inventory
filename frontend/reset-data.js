@@ -146,7 +146,7 @@ function getDefaultSettings() {
         expiryAlertDays: 30,
         loanLimitAlertDays: 7,
         taxRate: 18,
-        receiptFooter: 'Asante kwa kununua! Karibu tena.',
+        receiptFooter: 'Kasi Mpya',
         autoBackup: true,
         backupTime: '23:00',
         paymentMethods: ['cash', 'bank', 'mpesa', 'airtel', 'tigo', 'halopesa']

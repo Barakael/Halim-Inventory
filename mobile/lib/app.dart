@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'core/constants/app_constants.dart';
 import 'core/di/injection_container.dart';
 import 'core/l10n/app_strings.dart';
 import 'core/l10n/locale_cubit.dart';
 import 'core/router/app_router.dart';
 import 'core/router/route_names.dart';
+import 'core/services/auth_session_store.dart';
 import 'core/storage/secure_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/brand_palette.dart';
@@ -274,8 +278,8 @@ class _AppState extends State<App> with TickerProviderStateMixin {
   }
 }
 
-/// Clears the login session whenever the app leaves the foreground so a
-/// password is required again on return.
+/// Keeps the login for [AppConstants.sessionGraceMinutes] after leaving the
+/// foreground. Explicit logout / clear-data still ends the session immediately.
 class _AuthSessionLifecycle extends StatefulWidget {
   const _AuthSessionLifecycle({required this.child});
 
@@ -301,15 +305,28 @@ class _AuthSessionLifecycleState extends State<_AuthSessionLifecycle>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.paused &&
-        state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.detached) {
-      return;
-    }
     if (!mounted) return;
     final auth = context.read<AuthBloc>();
-    if (auth.state is AuthAuthenticated) {
-      auth.add(const AuthLogoutRequested());
+    if (auth.state is! AuthAuthenticated) return;
+
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // Freeze grace clock at leave time; do not wipe immediately.
+      unawaited(AuthSessionStore.markActive());
+      return;
+    }
+
+    if (state == AppLifecycleState.resumed) {
+      unawaited(() async {
+        final ok = await AuthSessionStore.isWithinGrace();
+        if (!mounted) return;
+        if (!ok) {
+          context.read<AuthBloc>().add(const AuthLogoutRequested());
+          return;
+        }
+        await AuthSessionStore.markActive();
+      }());
     }
   }
 

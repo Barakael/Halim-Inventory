@@ -34,7 +34,7 @@ class CustomerDebt extends Model
 
     public function payments(): HasMany
     {
-        return $this->hasMany(DebtPayment::class);
+        return $this->hasMany(DebtPayment::class, 'customer_debt_id');
     }
 
     public function scopeForShop(Builder $query, int $shopId): Builder
