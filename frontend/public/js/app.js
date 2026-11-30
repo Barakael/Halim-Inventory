@@ -271,9 +271,6 @@ async function initApp() {
         // Navigate to the page based on current URL
         initPageFromUrl();
 
-        // Office PC: admin browser listens for sales and prints to Windows POS-80
-        try { startBrowserReceiptAutoPrint(); } catch (e) { console.error('receipt auto-print', e); }
-
         if ('serviceWorker' in navigator) {
             try { navigator.serviceWorker.register('/sw.js'); } catch (e) { /* ignore */ }
         }
@@ -907,6 +904,13 @@ function renderSuperAdminDashboard(data) {
                     <div class="kpi-sub">${sales.count || 0} sales</div>
                 </div>
             </div>
+            <div class="col-6 col-xl-3">
+                <div class="kpi-card kpi-blue">
+                    <div class="kpi-value">${formatCurrency(sales.profit || 0)}</div>
+                    <div class="kpi-label">Faida leo</div>
+                    <div class="kpi-sub">Mwezi: ${formatCurrency(data.month_profit || 0)}</div>
+                </div>
+            </div>
             <div class="col-6 col-xl-3">    
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.supplier_debt_total || 0)}</div>
@@ -1030,231 +1034,31 @@ async function loadSuperAdminDashboard() {
     superRoot.innerHTML = renderSuperAdminDashboard(data);
 }
 
-// Browser-side office printing (no Node agent).
-// Keep https://haslim.co.tz open as admin; set Windows default printer to POS-80.
-// For fully silent prints, launch Chrome with --kiosk-printing.
-let browserReceiptPusher = null;
-let browserReceiptPollTimer = null;
-const browserReceiptPrinting = new Set();
-const browserReceiptPrinted = new Set();
-let receiptBannerDismissed = false;
-let receiptBannerLastCount = 0;
-
-function ensureReceiptPrintBanner() {
-    let banner = document.getElementById('receiptPrintBanner');
-    if (banner) return banner;
-    banner = document.createElement('div');
-    banner.id = 'receiptPrintBanner';
-    banner.style.cssText = [
-        'display:none',
-        'position:fixed',
-        'right:16px',
-        'bottom:16px',
-        'z-index:99999',
-        'max-width:360px',
-        'background:#111',
-        'color:#fff',
-        'padding:14px 16px',
-        'border-radius:10px',
-        'box-shadow:0 8px 24px rgba(0,0,0,.35)',
-        'font-size:14px',
-    ].join(';');
-    banner.innerHTML = `
-        <button type="button" id="receiptPrintBannerClose" title="Funga" aria-label="Close"
-            style="position:absolute;top:6px;right:8px;background:transparent;border:0;color:#fff;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;opacity:.85;">&times;</button>
-        <div id="receiptPrintBannerText" style="margin-bottom:10px;padding-right:22px;"></div>
-        <button type="button" class="btn btn-sm btn-warning" id="receiptPrintBannerBtn">Print queued now</button>
-    `;
-    banner.style.position = 'fixed';
-    document.body.appendChild(banner);
-    banner.querySelector('#receiptPrintBannerBtn').addEventListener('click', () => {
-        catchUpBrowserReceipts(true);
-    });
-    banner.querySelector('#receiptPrintBannerClose').addEventListener('click', () => {
-        receiptBannerDismissed = true;
-        banner.style.display = 'none';
-    });
-    return banner;
-}
-
-function updateReceiptPrintBanner(count) {
-    const banner = ensureReceiptPrintBanner();
-    const text = banner.querySelector('#receiptPrintBannerText');
-    const n = Number(count) || 0;
-    if (n > receiptBannerLastCount) receiptBannerDismissed = false;
-    receiptBannerLastCount = n;
-    if (!n || receiptBannerDismissed) {
-        banner.style.display = 'none';
-        return;
-    }
-    text.textContent = `${n} receipt(s) waiting. Click Print (POS-80 must be the Windows default printer).`;
-    banner.style.display = 'block';
-}
-
-async function markBrowserReceiptPrinted(jobId) {
-    if (!jobId || browserReceiptPrinted.has(String(jobId))) return;
-    browserReceiptPrinted.add(String(jobId));
-    browserReceiptPrinting.delete(String(jobId));
+// Manual receipt queue (no auto-print / no floating banner).
+async function markReceiptJobPrinted(jobId) {
+    if (!jobId) return;
     const result = await api(`/api/receipt-jobs/${jobId}/printed`, { method: 'POST' });
     if (result && result.success !== false) {
-        console.log('[receipt-print] marked printed', jobId);
         try { loadReceiptQueue(); } catch (_) { /* ignore */ }
-        try { pollBrowserReceiptQueue(); } catch (_) { /* ignore */ }
-    } else {
-        browserReceiptPrinted.delete(String(jobId));
-        console.error('[receipt-print] mark printed failed', jobId, result);
     }
 }
 
 window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     if (!event.data || event.data.type !== 'haslim-receipt-printed') return;
-    markBrowserReceiptPrinted(event.data.jobId);
+    markReceiptJobPrinted(event.data.jobId);
 });
 
 function printQueuedReceiptJob(jobId, saleId) {
-    return printReceiptJobInBrowser({ id: jobId, sale_id: saleId }, { fromUserClick: true });
-}
-
-function printReceiptJobInBrowser(job, { fromUserClick = false } = {}) {
-    const jobId = String(job.id || job.job_id || '');
-    const saleId = job.sale_id;
     if (!jobId || !saleId) return false;
-    if (browserReceiptPrinted.has(jobId) || browserReceiptPrinting.has(jobId)) return false;
-    browserReceiptPrinting.add(jobId);
     const url = `/api/sales/${saleId}/receipt?autoprint=1&job_id=${encodeURIComponent(jobId)}`;
     const popup = window.open(url, `receipt-${jobId}`, 'width=420,height=720');
     if (!popup) {
-        browserReceiptPrinting.delete(jobId);
-        updateReceiptPrintBanner(Math.max(1, receiptBannerLastCount || 1));
+        showToast('Ruhusu pop-ups ili kuchapisha risiti', 'warning');
         return false;
     }
-    // Fallback if afterprint/postMessage never arrives
-    setTimeout(() => {
-        if (!browserReceiptPrinted.has(jobId)) {
-            markBrowserReceiptPrinted(jobId);
-        }
-    }, 8000);
+    setTimeout(() => { markReceiptJobPrinted(jobId); }, 8000);
     return true;
-}
-
-async function catchUpBrowserReceipts(fromUserClick = false) {
-    const result = await api('/api/receipt-jobs?status=queued');
-    if (!result.success) return;
-    const jobs = (result.data || []).slice().reverse();
-    updateReceiptPrintBanner(jobs.length);
-    if (!jobs.length) return;
-    console.log(`[receipt-print] catch-up: ${jobs.length} queued`);
-    for (const job of jobs) {
-        printReceiptJobInBrowser(job, { fromUserClick });
-        // Small gap so Windows spooler is not flooded
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((r) => setTimeout(r, fromUserClick ? 1200 : 600));
-    }
-}
-
-async function pollBrowserReceiptQueue() {
-    if (!currentUser || !['admin', 'owner'].includes(currentUser.role)) return;
-    const result = await api('/api/receipt-jobs?status=queued');
-    if (!result.success) return;
-    const jobs = result.data || [];
-    updateReceiptPrintBanner(jobs.length);
-    // Auto-open only when the office Chrome allows pop-ups (and preferably --kiosk-printing).
-    // If the browser blocks the popup, the banner + Mauzo Print button remain as fallback.
-    if (!jobs.length) return;
-    for (const job of jobs) {
-        printReceiptJobInBrowser(job, { fromUserClick: false });
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((r) => setTimeout(r, 800));
-    }
-}
-
-async function startBrowserReceiptAutoPrint() {
-    if (!currentUser || !['admin', 'owner'].includes(currentUser.role)) return;
-    ensureReceiptPrintBanner();
-
-    // Always poll while admin dashboard is open (works even if WebSocket fails).
-    if (browserReceiptPollTimer) clearInterval(browserReceiptPollTimer);
-    browserReceiptPollTimer = setInterval(() => {
-        pollBrowserReceiptQueue().catch((err) => console.error('[receipt-print] poll', err));
-    }, 4000);
-    await pollBrowserReceiptQueue();
-
-    if (typeof Pusher === 'undefined') {
-        console.warn('[receipt-print] Pusher library missing — using poll only');
-        return;
-    }
-    const cfg = await api('/api/realtime-config');
-    if (!cfg.success || !cfg.can_auto_print) {
-        console.warn('[receipt-print] realtime config unavailable', cfg);
-        return;
-    }
-    const reverb = cfg.reverb || {};
-    if (!reverb.key || !reverb.host) {
-        console.warn('[receipt-print] Reverb is not configured on the server');
-        return;
-    }
-
-    if (browserReceiptPusher) {
-        try { browserReceiptPusher.disconnect(); } catch (_) { /* ignore */ }
-        browserReceiptPusher = null;
-    }
-
-    const forceTLS = (reverb.scheme || 'https') === 'https';
-    const port = Number(reverb.port || (forceTLS ? 443 : 80));
-    browserReceiptPusher = new Pusher(reverb.key, {
-        wsHost: reverb.host,
-        wsPort: port,
-        wssPort: port,
-        forceTLS,
-        enabledTransports: ['ws', 'wss'],
-        disableStats: true,
-        cluster: 'mt1',
-        authorizer: (channel) => ({
-            authorize: (socketId, callback) => {
-                fetch('/api/broadcasting/auth', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: {
-                        Accept: 'application/json',
-                        'Content-Type': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                    body: JSON.stringify({
-                        socket_id: socketId,
-                        channel_name: channel.name,
-                    }),
-                })
-                    .then(async (res) => {
-                        const body = await res.json().catch(() => ({}));
-                        if (!res.ok) throw new Error(body.message || `auth ${res.status}`);
-                        callback(null, body);
-                    })
-                    .catch((err) => callback(err, null));
-            },
-        }),
-    });
-
-    const channelName = `private-shop.${cfg.shop_id}.receipts`;
-    const channel = browserReceiptPusher.subscribe(channelName);
-    channel.bind('pusher:subscription_succeeded', () => {
-        console.log('[receipt-print] browser subscribed', channelName);
-    });
-    channel.bind('pusher:subscription_error', (status) => {
-        console.error('[receipt-print] subscribe failed', status);
-    });
-    channel.bind('receipt.queued', (payload) => {
-        console.log('[receipt-print] live sale queued', payload);
-        // Live sale: open receipt print immediately (needs pop-ups allowed; silent with --kiosk-printing).
-        // Black banner only — no yellow toast popups.
-        if (payload && (payload.id || payload.job_id) && payload.sale_id) {
-            receiptBannerDismissed = false;
-            updateReceiptPrintBanner(Math.max(1, receiptBannerLastCount + 1));
-            printReceiptJobInBrowser(payload, { fromUserClick: false });
-        } else {
-            pollBrowserReceiptQueue();
-        }
-    });
 }
 
 async function loadReceiptQueue() {
@@ -1269,12 +1073,10 @@ async function loadReceiptQueue() {
     }
     if (note) {
         note.textContent = result.can_print
-            ? 'Keep this admin tab open on the office PC. Set Windows default printer to POS-80. Queued receipts can Print now; live sales open the print dialog automatically (allow pop-ups).'
+            ? 'Chapisha kwa mkono kutoka hapa au kutoka Mauzo. Hakuna uchapishaji wa otomatiki.'
             : 'You can view receipts. Printing stays with admin.';
     }
     const rows = result.data || [];
-    const queuedCount = rows.filter((job) => job.status !== 'printed').length;
-    updateReceiptPrintBanner(result.can_print ? queuedCount : 0);
     if (!rows.length) {
         body.innerHTML = '<tr><td colspan="8" class="text-center text-muted">No receipts yet.</td></tr>';
         return;
@@ -1371,7 +1173,6 @@ async function loadDashboard() {
         }
         if (document.getElementById('monthRevenue')) {
             document.getElementById('monthRevenue').textContent = formatCurrency(data.month.revenue);
-            document.getElementById('monthProfit').textContent = formatCurrency(data.month.profit);
         }
 
         // ── 3-Month Revenue Chart ─────────────────────────────────
@@ -1527,18 +1328,23 @@ function renderProductsTable(page = productsCurrentPage) {
     const pageItems = products.slice(start, start + PRODUCTS_PAGE_LIMIT);
 
     if (pageItems.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">Hakuna matokeo yaliyopatikana</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">Hakuna matokeo yaliyopatikana</td></tr>';
         renderPagination('productsPagination', 1, 1, renderProductsTable);
         return;
     }
 
-    tbody.innerHTML = pageItems.map(p => `
+    tbody.innerHTML = pageItems.map(p => {
+        const buy = Number(p.costPrice ?? p.wholesalePrice ?? 0) || 0;
+        const sell = Number(p.retailPrice ?? p.price ?? 0) || 0;
+        const margin = sell - buy;
+        return `
         <tr>
             <td>${p.sku}</td>
             <td>${p.name}</td>
             <td>${p.categoryName}</td>
-            <td>${formatCurrency(p.wholesalePrice)}</td>
-            <td>${formatCurrency(p.retailPrice)}</td>
+            <td>${formatCurrency(buy)}</td>
+            <td>${formatCurrency(sell)}</td>
+            <td class="${margin < 0 ? 'text-danger' : 'text-success'}">${formatCurrency(margin)}</td>
             <td>${p.unit}</td>
             <td>
                 <span class="badge ${p.currentStock <= p.minStock ? 'bg-danger' : 'bg-success'}">
@@ -1558,10 +1364,17 @@ function renderProductsTable(page = productsCurrentPage) {
                     </ul>
                 </div>
             </td>
-        </tr>
-    `).join('');
+        </tr>`;
+    }).join('');
 
     renderPagination('productsPagination', page, totalPages, renderProductsTable);
+}
+
+function updateProductMarginPreview() {
+    const buy = parseFloat(document.getElementById('productWholesalePrice')?.value || '0') || 0;
+    const sell = parseFloat(document.getElementById('productRetailPrice')?.value || '0') || 0;
+    const el = document.getElementById('productMarginPreview');
+    if (el) el.value = formatCurrency(sell - buy);
 }
 
 async function saveProduct() {
@@ -1579,6 +1392,7 @@ async function saveProduct() {
         showToast(result.message);
         bootstrap.Modal.getInstance(document.getElementById('productModal')).hide();
         form.reset();
+        updateProductMarginPreview();
         await loadProducts();
     } else {
         showToast(result.message, 'danger');
@@ -1590,6 +1404,7 @@ async function showAddProductModal() {
         document.getElementById('productId').value = '';
         document.getElementById('productForm').reset();
         document.getElementById('productModalLabel').textContent = 'Ongeza Bidhaa';
+        updateProductMarginPreview();
         
         // Load categories first (synchronous)
         loadCategoryOptions('productCategory');
@@ -1614,11 +1429,12 @@ async function editProduct(id) {
     document.getElementById('productName').value = product.name;
     document.getElementById('productSku').value = product.sku;
     document.getElementById('productBarcode').value = product.barcode;
-    document.getElementById('productWholesalePrice').value = product.wholesalePrice;
+    document.getElementById('productWholesalePrice').value = product.costPrice ?? product.wholesalePrice;
     document.getElementById('productRetailPrice').value = product.retailPrice;
     document.getElementById('productUnit').value = product.unit;
     document.getElementById('productMinStock').value = product.minStock;
     document.getElementById('productDescription').value = product.description || '';
+    updateProductMarginPreview();
     
     await loadCategoryOptions('productCategory');
     await loadSupplierOptions('productSupplier');
@@ -3330,12 +3146,7 @@ async function printSaleReceipt(saleId, { previewOnly = false } = {}) {
     const url = `/api/sales/${saleId}/receipt${qs ? `?${qs}` : ''}`;
     const popup = window.open(url, `receipt-sale-${saleId}`, 'width=420,height=720');
     if (!popup) {
-        receiptBannerDismissed = false;
-        updateReceiptPrintBanner(Math.max(1, receiptBannerLastCount || 1));
-        const text = document.getElementById('receiptPrintBannerText');
-        if (text) {
-            text.textContent = 'Allow pop-ups for haslim.co.tz, then print again (POS-80).';
-        }
+        showToast('Ruhusu pop-ups ili kuchapisha risiti', 'warning');
     }
 }
 
@@ -3432,6 +3243,88 @@ function showPaymentModal(creditId) {
     const receiptEl = document.getElementById('paymentReceipt');
     if (receiptEl) receiptEl.value = '';
     new bootstrap.Modal(document.getElementById('paymentModal')).show();
+}
+
+async function showAddDebtModal() {
+    const select = document.getElementById('manualDebtCustomerId');
+    const nameEl = document.getElementById('manualDebtCustomerName');
+    const phoneEl = document.getElementById('manualDebtCustomerPhone');
+    const amountEl = document.getElementById('manualDebtAmount');
+    const noteEl = document.getElementById('manualDebtNote');
+    const daysEl = document.getElementById('manualDebtCreditDays');
+    if (nameEl) nameEl.value = '';
+    if (phoneEl) phoneEl.value = '';
+    if (amountEl) amountEl.value = '';
+    if (noteEl) noteEl.value = 'Marekebisho — malipo hayajakamilika';
+    if (daysEl) daysEl.value = '7';
+    if (select) {
+        select.innerHTML = '<option value="">— Chagua mteja au andika jina chini —</option>';
+        const result = await api('/api/customers');
+        const list = (result.success && (result.data || [])) || [];
+        list.forEach((c) => {
+            const opt = document.createElement('option');
+            opt.value = String(c.id);
+            opt.textContent = `${c.name || 'Mteja'}${c.phone ? ` (${c.phone})` : ''}`;
+            opt.dataset.name = c.name || '';
+            opt.dataset.phone = c.phone || '';
+            select.appendChild(opt);
+        });
+    }
+    new bootstrap.Modal(document.getElementById('addDebtModal')).show();
+}
+
+function onManualDebtCustomerPicked() {
+    const select = document.getElementById('manualDebtCustomerId');
+    if (!select || !select.value) return;
+    const opt = select.options[select.selectedIndex];
+    const nameEl = document.getElementById('manualDebtCustomerName');
+    const phoneEl = document.getElementById('manualDebtCustomerPhone');
+    if (nameEl) nameEl.value = opt.dataset.name || opt.textContent || '';
+    if (phoneEl) phoneEl.value = opt.dataset.phone || '';
+}
+
+async function saveManualDebt() {
+    const customerId = document.getElementById('manualDebtCustomerId')?.value || '';
+    const customerName = document.getElementById('manualDebtCustomerName')?.value?.trim() || '';
+    const customerPhone = document.getElementById('manualDebtCustomerPhone')?.value?.trim() || '';
+    const amount = parseFloat(document.getElementById('manualDebtAmount')?.value || '0');
+    const creditDays = Number(document.getElementById('manualDebtCreditDays')?.value || 7);
+    const note = document.getElementById('manualDebtNote')?.value?.trim() || '';
+
+    if (!(amount > 0)) {
+        showToast('Weka kiasi sahihi cha deni', 'danger');
+        return;
+    }
+    if (!customerId && !customerName) {
+        showToast('Chagua au andika jina la mteja', 'danger');
+        return;
+    }
+    if (creditDays !== 7 && creditDays !== 10) {
+        showToast('Chagua siku 7 au 10', 'danger');
+        return;
+    }
+
+    const body = {
+        amount,
+        credit_days: creditDays,
+        note: note || 'Marekebisho ya deni',
+    };
+    if (customerId) body.customer_id = customerId;
+    if (customerName) body.customer_name = customerName;
+    if (customerPhone) body.customer_phone = customerPhone;
+
+    const result = await api('/api/credit-sales', {
+        method: 'POST',
+        body: JSON.stringify(body),
+    });
+
+    if (result.success) {
+        showToast(result.message || 'Deni limeongezwa');
+        bootstrap.Modal.getInstance(document.getElementById('addDebtModal'))?.hide();
+        await loadCredits();
+    } else {
+        showToast(result.message || 'Imeshindikana kuhifadhi deni', 'danger');
+    }
 }
 
 async function savePayment() {
@@ -5513,11 +5406,19 @@ function addPurchaseItem() {
     const productId = document.getElementById('purchaseProduct').value;
     const quantity = parseInt(document.getElementById('purchaseQty').value);
     const costPrice = parseFloat(document.getElementById('purchaseCostPrice').value);
+    const sellRaw = document.getElementById('purchaseSellPrice')?.value;
+    const sellPrice = sellRaw === '' || sellRaw == null
+        ? null
+        : parseFloat(sellRaw);
     const batchNumber = document.getElementById('purchaseBatch').value;
     const expiryDate = document.getElementById('purchaseExpiry').value;
     
-    if (!productId || !quantity || !costPrice) {
-        showToast('Jaza taarifa zote (Bidhaa, Kiasi, na Cost Price)', 'danger');
+    if (!productId || !quantity || !(costPrice >= 0) || Number.isNaN(costPrice)) {
+        showToast('Jaza bidhaa, kiasi, na bei ya kununua', 'danger');
+        return;
+    }
+    if (sellPrice != null && (Number.isNaN(sellPrice) || sellPrice < 0)) {
+        showToast('Bei ya kuuza si sahihi', 'danger');
         return;
     }
     
@@ -5528,6 +5429,7 @@ function addPurchaseItem() {
         productName: product ? product.name : 'N/A',
         quantity,
         costPrice,
+        sellPrice: sellPrice != null ? sellPrice : (product ? Number(product.retailPrice || product.price || 0) : null),
         batchNumber,
         expiryDate,
         total: quantity * costPrice
@@ -5540,6 +5442,8 @@ function addPurchaseItem() {
     document.getElementById('purchaseProductList').style.display = 'none';
     document.getElementById('purchaseQty').value = '';
     document.getElementById('purchaseCostPrice').value = '';
+    const sellEl = document.getElementById('purchaseSellPrice');
+    if (sellEl) sellEl.value = '';
     document.getElementById('purchaseBatch').value = '';
     document.getElementById('purchaseExpiry').value = '';
     
@@ -5642,6 +5546,17 @@ function selectPurchaseProduct(productId, productName, currentStock, unit) {
             list.innerHTML = '';
         }
         
+        // Prefill buying / selling from the product catalog
+        const product = products.find((p) => String(p.id) === String(productId));
+        const costEl = document.getElementById('purchaseCostPrice');
+        const sellEl = document.getElementById('purchaseSellPrice');
+        if (product && costEl) {
+            costEl.value = String(product.costPrice ?? product.wholesalePrice ?? '');
+        }
+        if (product && sellEl) {
+            sellEl.value = String(product.retailPrice ?? product.price ?? '');
+        }
+
         // Focus back on the search input (optional - helps with UX)
         searchInput.focus();
     } catch (error) {
@@ -5665,6 +5580,7 @@ function renderPurchaseItems() {
                 <td>${item.productName}</td>
                 <td>${item.quantity}</td>
                 <td>${formatCurrency(item.costPrice)}</td>
+                <td>${item.sellPrice != null ? formatCurrency(item.sellPrice) : '—'}</td>
                 <td>${formatCurrency(item.total)}</td>
                 <td>
                     <button class="btn btn-sm btn-danger btn-icon" onclick="removePurchaseItem(${index})">
@@ -5672,7 +5588,7 @@ function renderPurchaseItems() {
                     </button>
                 </td>
             </tr>
-        `).join('') || '<tr><td colspan="5" class="text-center text-muted">Hakuna bidhaa</td></tr>';
+        `).join('') || '<tr><td colspan="6" class="text-center text-muted">Hakuna bidhaa</td></tr>';
     }
     
     const total = purchaseItems.reduce((sum, item) => sum + item.total, 0);
@@ -5754,6 +5670,7 @@ async function savePurchase() {
         productId: item.productId,
         quantity: item.quantity,
         costPrice: item.costPrice,
+        sellPrice: item.sellPrice,
         batchNumber: item.batchNumber,
         expiryDate: item.expiryDate
     }))));

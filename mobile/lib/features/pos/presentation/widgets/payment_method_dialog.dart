@@ -121,11 +121,32 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
   bool _loadingCustomers = true;
   bool _showPicker = false;
   int _creditDays = 7;
+  final _paymentScrollCtrl = ScrollController();
+  final _creditDaysKey = GlobalKey();
+  String? _sheetError;
+  bool _submitting = false;
 
   /// loyalty | percent | amount | none
   String _discountMode = 'none';
   late final TextEditingController _manualPercentCtrl;
   late final TextEditingController _manualAmountCtrl;
+
+  bool get _hasCustomer =>
+      _selectedCustomer != null ||
+      _customerNameCtrl.text.trim().isNotEmpty ||
+      _customerPhoneCtrl.text.trim().isNotEmpty;
+
+  int get _resolvedCreditDays => _creditDays == 10 ? 10 : 7;
+
+  bool get _canConfirmPayment => _selected != null && !_submitting;
+
+  void _setSheetError(String message) {
+    setState(() => _sheetError = message);
+  }
+
+  void _clearSheetError() {
+    if (_sheetError != null) setState(() => _sheetError = null);
+  }
 
   int get _loyaltyPercent => _selectedCustomer?.discountPercent ?? 0;
 
@@ -254,6 +275,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
 
   @override
   void dispose() {
+    _paymentScrollCtrl.dispose();
     _cashAmountCtrl.dispose();
     _customerNameCtrl.dispose();
     _customerPhoneCtrl.dispose();
@@ -293,9 +315,13 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
   void _select(String method) {
     HapticFeedback.selectionClick();
     setState(() {
+      _sheetError = null;
       _selected = method;
       if (method == 'cash' || method == 'mobile') {
         _syncCashToPayable();
+      }
+      if (method == 'credit') {
+        _creditDays = _resolvedCreditDays;
       }
     });
     if (method == 'cash' || method == 'mobile') {
@@ -304,7 +330,36 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
       });
     } else {
       FocusScope.of(context).unfocus();
+      _scrollCreditDaysIntoView();
     }
+  }
+
+  void _setCreditDays(int days) {
+    if (days != 7 && days != 10) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _sheetError = null;
+      _creditDays = days;
+      // Pure deni path: picking siku also selects credit if nothing else is active.
+      if (_selected == null || _selected == 'credit') {
+        _selected = 'credit';
+      }
+    });
+  }
+
+  void _scrollCreditDaysIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _creditDaysKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          alignment: 0.2,
+        );
+      }
+    });
   }
 
   void _goToPaymentStep() {
@@ -323,14 +378,13 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
   }
 
   Future<void> _confirm() async {
-    if (_selected == null) return;
+    if (_selected == null || _submitting) return;
+    _clearSheetError();
 
     if (_discountMode == 'percent') {
       final p = int.tryParse(_manualPercentCtrl.text.trim());
       if (p == null || p < 0 || p > 100) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.t.enterValidDiscountPercent)),
-        );
+        _setSheetError(context.t.enterValidDiscountPercent);
         return;
       }
     }
@@ -339,9 +393,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
         _manualAmountCtrl.text.replaceAll(',', '').trim(),
       );
       if (raw == null || raw < 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.t.enterValidDiscountAmount)),
-        );
+        _setSheetError(context.t.enterValidDiscountAmount);
         return;
       }
     }
@@ -354,9 +406,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
       final parsed =
           double.tryParse(_cashAmountCtrl.text.replaceAll(',', '').trim());
       if (parsed == null || parsed < 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.t.enterValidAmountReceived)),
-        );
+        _setSheetError(context.t.enterValidAmountReceived);
         return;
       }
       amount = parsed;
@@ -366,28 +416,25 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
       creditRemainder = due;
     }
 
-    if (_needsCustomerForBalance &&
-        _selectedCustomer == null &&
-        _customerNameCtrl.text.trim().isEmpty &&
-        _customerPhoneCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            creditRemainder > 0 && _selected != 'credit'
-                ? context.t.partialPayNeedsCustomer
-                : context.t.creditNeedsCustomer,
-          ),
-        ),
+    final needsDebt = creditRemainder > 0.009;
+    if (needsDebt && !_hasCustomer) {
+      _setSheetError(
+        _selected == 'credit'
+            ? context.t.creditNeedsCustomer
+            : context.t.partialPayNeedsCustomer,
       );
+      // Customer is collected on step 1.
+      setState(() => _step = 1);
       return;
     }
 
-    if (creditRemainder > 0.009 &&
-        _creditDays != 7 &&
-        _creditDays != 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Chagua siku 7 au 10 za deni')),
-      );
+    // Debt sales must always carry an allowed term (7 or 10).
+    final resolvedCreditDays = needsDebt ? _resolvedCreditDays : null;
+    if (needsDebt &&
+        resolvedCreditDays != 7 &&
+        resolvedCreditDays != 10) {
+      _setSheetError('Chagua siku 7 au 10 za deni');
+      _scrollCreditDaysIntoView();
       return;
     }
 
@@ -403,47 +450,52 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
         ? _customerNameCtrl.text.trim()
         : (_selectedCustomer?.name ?? '—');
 
+    // Always use the root navigator so the dialog sits above the sheet on H10S.
     final confirmed = await showDialog<bool>(
       context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text(t.confirmPaymentTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(t.confirmPaymentHint,
-                style: _ts(12.5, color: _C.inkMid)),
-            const SizedBox(height: 14),
-            _ConfirmRow(t.paymentMethod, methodLabel),
-            _ConfirmRow(t.saleTotal, CurrencyFormatter.format(due)),
-            if (_selected == 'cash' || _selected == 'mobile')
-              _ConfirmRow(
-                t.amountReceived,
-                CurrencyFormatter.format(amount),
-              ),
-            if (creditRemainder > 0.009) ...[
-              _ConfirmRow(
-                t.creditOnThisSale,
-                CurrencyFormatter.format(creditRemainder),
-                emphasize: true,
-              ),
-              _ConfirmRow(t.customerName, customerLabel),
-              _ConfirmRow('Siku za deni', '$_creditDays'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t.confirmPaymentHint,
+                  style: _ts(12.5, color: _C.inkMid)),
+              const SizedBox(height: 14),
+              _ConfirmRow(t.paymentMethod, methodLabel),
+              _ConfirmRow(t.saleTotal, CurrencyFormatter.format(due)),
+              if (_selected == 'cash' || _selected == 'mobile')
+                _ConfirmRow(
+                  t.amountReceived,
+                  CurrencyFormatter.format(amount),
+                ),
+              if (needsDebt) ...[
+                _ConfirmRow(
+                  t.creditOnThisSale,
+                  CurrencyFormatter.format(creditRemainder),
+                  emphasize: true,
+                ),
+                _ConfirmRow(t.customerName, customerLabel),
+                _ConfirmRow('Siku za deni', '$resolvedCreditDays'),
+              ],
+              if (_changeDue > 0.009)
+                _ConfirmRow(
+                  t.changeDue,
+                  CurrencyFormatter.format(_changeDue),
+                ),
             ],
-            if (_changeDue > 0.009)
-              _ConfirmRow(
-                t.changeDue,
-                CurrencyFormatter.format(_changeDue),
-              ),
-          ],
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => Navigator.of(ctx, rootNavigator: true).pop(false),
             child: Text(t.cancel),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => Navigator.of(ctx, rootNavigator: true).pop(true),
             child: Text(t.confirmWithAmount),
           ),
         ],
@@ -451,6 +503,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
     );
     if (confirmed != true || !mounted) return;
 
+    setState(() => _submitting = true);
     HapticFeedback.mediumImpact();
     widget.onConfirm(PaymentSelection(
       method: _selected!,
@@ -467,7 +520,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
       discountAmount: _discountAmount,
       payableTotal: due,
       discountMode: _discountMode,
-      creditDays: creditRemainder > 0.009 ? _creditDays : null,
+      creditDays: resolvedCreditDays,
     ));
   }
 
@@ -893,6 +946,7 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
 
   Widget _buildPaymentStep(AppStrings t) {
     return SingleChildScrollView(
+      controller: _paymentScrollCtrl,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(
@@ -968,41 +1022,39 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
           ),
           if (_needsCustomerForBalance) ...[
             const SizedBox(height: 14),
-            Text('SIKU ZA DENI',
-                style: _ts(11,
-                    color: _C.inkMid,
-                    weight: FontWeight.w700,
-                    letterSpacing: 0.4)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final days in const [7, 10]) ...[
-                  if (days == 10) const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => setState(() => _creditDays = days),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: _creditDays == days
-                            ? _C.primary.withValues(alpha: 0.12)
-                            : null,
-                        side: BorderSide(
-                          color: _creditDays == days ? _C.primary : _C.border,
-                          width: _creditDays == days ? 2 : 1,
+            KeyedSubtree(
+              key: _creditDaysKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('SIKU ZA DENI',
+                      style: _ts(11,
+                          color: _C.inkMid,
+                          weight: FontWeight.w700,
+                          letterSpacing: 0.4)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      for (final days in const [7, 10]) ...[
+                        if (days == 10) const SizedBox(width: 8),
+                        Expanded(
+                          child: _CreditDayChip(
+                            days: days,
+                            selected: _creditDays == days,
+                            onTap: () => _setCreditDays(days),
+                          ),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      child: Text(
-                        'Siku $days',
-                        style: _ts(14,
-                            weight: FontWeight.w700,
-                            color: _creditDays == days
-                                ? _C.primary
-                                : _C.inkMid),
-                      ),
-                    ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Imechaguliwa: siku $_creditDays',
+                    style:
+                        _ts(13, color: _C.primary, weight: FontWeight.w700),
                   ),
                 ],
-              ],
+              ),
             ),
           ],
         ],
@@ -1011,6 +1063,21 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
   }
 
   Widget _buildFooter(AppStrings t) {
+    final canConfirm = _canConfirmPayment;
+    String confirmLabel;
+    if (_selected == null) {
+      confirmLabel = t.selectMethod;
+    } else if (_needsCustomerForBalance && !_hasCustomer) {
+      confirmLabel = t.creditNeedsCustomer;
+    } else if (_submitting) {
+      confirmLabel = '...';
+    } else if (_discountAmount > 0) {
+      confirmLabel =
+          '${t.confirmWithAmount} · ${CurrencyFormatter.format(_payable)}';
+    } else {
+      confirmLabel = t.confirmPayment;
+    }
+
     return SafeArea(
       top: false,
       child: Container(
@@ -1018,82 +1085,134 @@ class _PaymentMethodDialogState extends State<PaymentMethodDialog> {
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: _C.border)),
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () {
-                  FocusScope.of(context).unfocus();
-                  if (_step == 1) {
-                    Navigator.of(context).pop();
-                  } else {
-                    _goBackToPurchaser();
-                  }
-                },
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  side: BorderSide(color: _C.border),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+            if (_sheetError != null) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEE2E2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFECACA)),
                 ),
                 child: Text(
-                  _step == 1 ? t.cancel : t.back,
-                  style: _ts(14, weight: FontWeight.w600, color: _C.inkMid),
+                  _sheetError!,
+                  style: _ts(13,
+                      weight: FontWeight.w700, color: const Color(0xFFB91C1C)),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: _step == 1
-                  ? ElevatedButton.icon(
-                      onPressed: _goToPaymentStep,
-                      icon: Icon(Icons.arrow_forward_rounded,
-                          size: 18, color: _C.ctaInk),
-                      label: Text(
-                        t.continueLabel,
-                        style: _ts(13,
-                            weight: FontWeight.w700, color: _C.ctaInk),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        backgroundColor: _C.cta,
-                        foregroundColor: _C.ctaInk,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    )
-                  : ElevatedButton.icon(
-                      onPressed: _selected == null ? null : _confirm,
-                      icon: Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 18,
-                        color: _C.ctaInk,
-                      ),
-                      label: Text(
-                        _selected == null
-                            ? t.selectMethod
-                            : (_discountAmount > 0
-                                ? '${t.confirmWithAmount} · ${CurrencyFormatter.format(_payable)}'
-                                : t.confirmPayment),
-                        style: _ts(13,
-                            weight: FontWeight.w700, color: _C.ctaInk),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        backgroundColor:
-                            _selected == null ? _C.inkLight : _C.cta,
-                        foregroundColor: _C.ctaInk,
-                        disabledBackgroundColor: _C.inkLight,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+            ],
+            if (_step == 2 &&
+                _needsCustomerForBalance &&
+                _selected != null) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    'Deni: siku $_resolvedCreditDays'
+                    '${_hasCustomer ? '' : ' · chagua mteja kwanza'}',
+                    style: _ts(12,
+                        weight: FontWeight.w700,
+                        color: _hasCustomer ? _C.primary : _C.warn),
+                  ),
+                ),
+              ),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _submitting
+                        ? null
+                        : () {
+                            FocusScope.of(context).unfocus();
+                            if (_step == 1) {
+                              Navigator.of(context).pop();
+                            } else {
+                              _goBackToPurchaser();
+                            }
+                          },
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: BorderSide(color: _C.border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
+                    child: Text(
+                      _step == 1 ? t.cancel : t.back,
+                      style:
+                          _ts(14, weight: FontWeight.w600, color: _C.inkMid),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: _step == 1
+                      ? ElevatedButton.icon(
+                          onPressed: _goToPaymentStep,
+                          icon: Icon(Icons.arrow_forward_rounded,
+                              size: 18, color: _C.ctaInk),
+                          label: Text(
+                            t.continueLabel,
+                            style: _ts(13,
+                                weight: FontWeight.w700, color: _C.ctaInk),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            backgroundColor: _C.cta,
+                            foregroundColor: _C.ctaInk,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: canConfirm ? _confirm : null,
+                          icon: _submitting
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _C.ctaInk,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.check_circle_outline_rounded,
+                                  size: 18,
+                                  color: _C.ctaInk,
+                                ),
+                          label: Text(
+                            confirmLabel,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: _ts(13,
+                                weight: FontWeight.w700, color: _C.ctaInk),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 14),
+                            backgroundColor:
+                                canConfirm ? _C.cta : _C.inkLight,
+                            foregroundColor: _C.ctaInk,
+                            disabledBackgroundColor: _C.inkLight,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1262,6 +1381,60 @@ class _DiscountModeChip extends StatelessWidget {
             12,
             weight: FontWeight.w700,
             color: selected ? Colors.white : _C.inkMid,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreditDayChip extends StatelessWidget {
+  const _CreditDayChip({
+    required this.days,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final int days;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? _C.primary.withValues(alpha: 0.12) : _C.bg,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? _C.primary : _C.border,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 20,
+                color: selected ? _C.primary : _C.inkMid,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Siku $days',
+                style: _ts(15,
+                    weight: FontWeight.w800,
+                    color: selected ? _C.primary : _C.inkMid),
+              ),
+            ],
           ),
         ),
       ),

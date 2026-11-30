@@ -698,7 +698,9 @@ class _POSPageState extends State<POSPage> with TickerProviderStateMixin {
           : null,
       'apply_loyalty_discount':
           payment.discountMode == 'loyalty' && payment.discountPercent > 0,
-      if (payment.creditDays != null) 'credit_days': payment.creditDays,
+      // Always send an allowed term when this sale creates deni.
+      if (payment.creditRemainder > 0.009)
+        'credit_days': (payment.creditDays == 10) ? 10 : 7,
     }));
   }
 

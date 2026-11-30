@@ -75,7 +75,7 @@ class PurchaseController extends Controller
 
         $purchase = DB::transaction(function () use ($data, $user, $shopId, $request) {
             $supplierId = $this->resolveSupplierId($shopId, $data['supplier_id'] ?? null);
-            [$subtotal, $lines] = $this->buildLines($shopId, $data['items']);
+            [$subtotal, $lines, $sellByProduct] = $this->buildLines($shopId, $data['items']);
 
             $paymentType = $data['payment_type'] ?? 'credit';
             $initialPaid = isset($data['amount_paid']) ? (float) $data['amount_paid'] : null;
@@ -126,7 +126,7 @@ class PurchaseController extends Controller
             $this->payments->recalculate($purchase);
 
             if ($purchase->status === 'received') {
-                $this->applyStockIn($purchase->fresh(['items']), $user);
+                $this->applyStockIn($purchase->fresh(['items']), $user, $sellByProduct);
             }
 
             return $purchase->fresh(['items', 'supplier', 'creator', 'payments']);
@@ -172,9 +172,10 @@ class PurchaseController extends Controller
                 $purchase->payment_type = $data['payment_type'];
             }
 
+            $sellByProduct = [];
             if (! empty($data['items'])) {
                 $purchase->items()->delete();
-                [$subtotal, $lines] = $this->buildLines($shopId, $data['items']);
+                [$subtotal, $lines, $sellByProduct] = $this->buildLines($shopId, $data['items']);
                 $purchase->subtotal = $subtotal;
                 foreach ($lines as $line) {
                     PurchaseItem::create(['purchase_id' => $purchase->id, ...$line]);
@@ -185,7 +186,7 @@ class PurchaseController extends Controller
                 $purchase->status = 'received';
                 $purchase->received_at = now();
                 $purchase->save();
-                $this->applyStockIn($purchase->fresh(['items']), $request->user());
+                $this->applyStockIn($purchase->fresh(['items']), $request->user(), $sellByProduct);
             } else {
                 $purchase->save();
             }
@@ -269,6 +270,8 @@ class PurchaseController extends Controller
             'items.*.product_id' => 'required',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unit_cost' => 'nullable|numeric|min:0',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.sell_price' => 'nullable|numeric|min:0',
         ]);
     }
 
@@ -305,11 +308,12 @@ class PurchaseController extends Controller
         return Supplier::forShop($shopId)->where('id', $id)->value('id');
     }
 
-    /** @return array{0: float, 1: list<array>} */
+    /** @return array{0: float, 1: list<array>, 2: array<int, float>} */
     private function buildLines(int $shopId, array $items): array
     {
         $subtotal = 0.0;
         $lines = [];
+        $sellByProduct = [];
 
         foreach ($items as $item) {
             $product = Product::forShop($shopId)
@@ -328,6 +332,11 @@ class PurchaseController extends Controller
             $lineTotal = $qty * $unitCost;
             $subtotal += $lineTotal;
 
+            $sell = $item['unit_price'] ?? $item['sell_price'] ?? null;
+            if ($sell !== null && $sell !== '') {
+                $sellByProduct[(int) $product->id] = (float) $sell;
+            }
+
             $lines[] = [
                 'product_id' => $product->id,
                 'product_name' => $product->name,
@@ -337,10 +346,10 @@ class PurchaseController extends Controller
             ];
         }
 
-        return [$subtotal, $lines];
+        return [$subtotal, $lines, $sellByProduct];
     }
 
-    private function applyStockIn(Purchase $purchase, $user): void
+    private function applyStockIn(Purchase $purchase, $user, array $sellByProduct = []): void
     {
         foreach ($purchase->items as $item) {
             if (! $item->product_id) {
@@ -351,8 +360,16 @@ class PurchaseController extends Controller
                 continue;
             }
             $product->increment('stock', $item->quantity);
+            $dirty = false;
             if ($item->unit_cost > 0) {
                 $product->cost_price = $item->unit_cost;
+                $dirty = true;
+            }
+            if (array_key_exists((int) $product->id, $sellByProduct)) {
+                $product->price = (float) $sellByProduct[(int) $product->id];
+                $dirty = true;
+            }
+            if ($dirty) {
                 $product->save();
             }
 

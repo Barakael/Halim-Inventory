@@ -753,12 +753,6 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                     if (err) {
                         return res.status(500).json({ success: false, message: 'Session error' });
                     }
-                    try {
-                        const { onAdminLogin } = require('./receipt-auto-print');
-                        onAdminLogin(sessionUser, token);
-                    } catch (printErr) {
-                        console.error('[receipt-print] login catch-up error:', printErr.message);
-                    }
                     res.json({
                         success: true,
                         message: 'Umefanikiwa kuingia',
@@ -777,10 +771,6 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
 
     app.post('/api/auth/logout', isAuthenticated, async (req, res) => {
         const token = req.session.laravelToken;
-        try {
-            const { onAdminLogout } = require('./receipt-auto-print');
-            onAdminLogout();
-        } catch (_) { /* ignore */ }
         try {
             if (token) {
                 await laravelFetch('/logout', { method: 'POST', token });
@@ -1007,12 +997,19 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                     today: {
                         revenue: json.today_total || 0,
                         transactions: json.today_transactions || 0,
+                        profit: json.today_profit || 0,
                     },
                     week: {
                         revenue: (json.weekly_sales || []).reduce((a, d) => a + (d.total || 0), 0),
                         transactions: (json.weekly_sales || []).reduce((a, d) => a + (d.transactions || 0), 0),
+                        profit: json.week_profit || 0,
                     },
-                    month: { revenue: 0, transactions: 0, expenses: 0, profit: 0 },
+                    month: {
+                        revenue: json.month_total || 0,
+                        transactions: json.month_transactions || 0,
+                        expenses: 0,
+                        profit: json.month_profit || 0,
+                    },
                     products: {
                         total: json.total_products || 0,
                         lowStock: json.low_stock_count || 0,
@@ -1048,6 +1045,42 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         if (req.query.customerId) q.set('customer_id', req.query.customerId);
         const qs = q.toString() ? `?${q}` : '';
         return proxyJson(req, res, { path: `/debts${qs}`, adapt: adaptCreditDebt });
+    });
+
+    // Manual debt / payment correction (admin madeni)
+    app.post('/api/credit-sales', isAuthenticated, hasRole(...creditRoles), async (req, res) => {
+        const token = requireLaravelToken(req, res);
+        if (!token) return;
+        try {
+            const b = req.body || {};
+            const body = {
+                customer_id: b.customer_id || b.customerId || null,
+                customer_name: b.customer_name || b.customerName || null,
+                customer_phone: b.customer_phone || b.customerPhone || null,
+                amount: b.amount,
+                note: b.note || b.notes || null,
+                credit_days: b.credit_days != null ? Number(b.credit_days) : (b.creditDays != null ? Number(b.creditDays) : null),
+                due_date: b.due_date || b.dueDate || null,
+            };
+            const { status, json, ok } = await laravelFetch('/debts', {
+                method: 'POST',
+                token,
+                body,
+            });
+            if (!ok) {
+                const errMsg = json?.message
+                    || (json?.errors && Object.values(json.errors).flat()[0])
+                    || 'Imeshindikana kurekodi deni';
+                return res.status(status).json({ success: false, message: errMsg, errors: json?.errors });
+            }
+            return res.status(201).json({
+                success: true,
+                data: adaptCreditDebt(json?.data || json),
+                message: 'Deni limeongezwa',
+            });
+        } catch (err) {
+            return res.status(502).json({ success: false, message: err.message });
+        }
     });
 
     app.get('/api/credit-sales/:id/payments', isAuthenticated, hasRole(...creditRoles), async (req, res) => {
@@ -1670,6 +1703,8 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                     product_id: it.productId ?? it.product_id,
                     quantity: it.quantity,
                     unit_cost: it.costPrice ?? it.unit_cost ?? it.unitCost,
+                    unit_price: it.sellPrice ?? it.unit_price ?? it.unitPrice ?? it.retailPrice ?? null,
+                    sell_price: it.sellPrice ?? it.sell_price ?? it.retailPrice ?? null,
                 }));
                 let amountPaid = b.amountPaid ?? b.amount_paid;
                 const paymentType = b.paymentType || b.payment_type || 'credit';

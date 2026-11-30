@@ -16,6 +16,31 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
+    /**
+     * Realized margin: Σ qty × (unit_sell − product cost_price) for sales in range.
+     */
+    private function realizedProfit(int $shopId, Carbon $from, ?Carbon $to = null, ?int $cashierId = null): float
+    {
+        $q = DB::table('sale_items')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->leftJoin('products', 'products.id', '=', 'sale_items.product_id')
+            ->where('sales.shop_id', $shopId)
+            ->where('sales.created_at', '>=', $from);
+
+        if ($to) {
+            $q->where('sales.created_at', '<=', $to);
+        }
+        if ($cashierId !== null) {
+            $q->where('sales.cashier_id', $cashierId);
+        }
+
+        $profit = $q->selectRaw(
+            'COALESCE(SUM(sale_items.quantity * (sale_items.unit_price - COALESCE(products.cost_price, 0))), 0) as profit'
+        )->value('profit');
+
+        return round((float) $profit, 2);
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -38,6 +63,9 @@ class DashboardController extends Controller
             ->whereDate('created_at', $today)
             ->get(['total']);
 
+        $monthStart = Carbon::now()->startOfMonth();
+        $weekStart = Carbon::now()->startOfWeek();
+
         $products = Product::forShop($shopId)->get(['stock', 'low_stock_threshold']);
         $lowStock = $products->filter(fn ($p) => (int) $p->stock <= (int) $p->low_stock_threshold)->count();
 
@@ -55,9 +83,19 @@ class DashboardController extends Controller
             ];
         }
 
+        $monthSalesAgg = $salesQuery()
+            ->where('created_at', '>=', $monthStart)
+            ->selectRaw('COUNT(*) as transactions, COALESCE(SUM(total),0) as total')
+            ->first();
+
         return response()->json([
             'today_transactions' => $todaySales->count(),
             'today_total' => round((float) $todaySales->sum('total'), 2),
+            'today_profit' => $this->realizedProfit($shopId, $today->copy()->startOfDay(), null, $cashierId),
+            'week_profit' => $this->realizedProfit($shopId, $weekStart, null, $cashierId),
+            'month_profit' => $this->realizedProfit($shopId, $monthStart, null, $cashierId),
+            'month_total' => round((float) ($monthSalesAgg->total ?? 0), 2),
+            'month_transactions' => (int) ($monthSalesAgg->transactions ?? 0),
             'total_products' => $products->count(),
             'low_stock_count' => $lowStock,
             'weekly_sales' => $weekly,
@@ -86,6 +124,9 @@ class DashboardController extends Controller
             }
             $paymentSplit[$method] = round(($paymentSplit[$method] ?? 0) + (float) $sale->total, 2);
         }
+
+        $todayProfit = $this->realizedProfit($shopId, $today->copy()->startOfDay());
+        $monthProfit = $this->realizedProfit($shopId, Carbon::now()->startOfMonth());
 
         $purchaseAgg = Purchase::forShop($shopId)
             ->where('status', '!=', 'cancelled')
@@ -165,8 +206,10 @@ class DashboardController extends Controller
                 'sales_today' => [
                     'count' => $todaySales->count(),
                     'total' => round((float) $todaySales->sum('total'), 2),
+                    'profit' => $todayProfit,
                     'payment_split' => $paymentSplit,
                 ],
+                'month_profit' => $monthProfit,
                 'suppliers' => $suppliers,
                 'supplier_debts' => $supplierDebts,
                 'sales_debts' => $salesDebts,

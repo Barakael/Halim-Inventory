@@ -211,7 +211,7 @@
                             <div class="kpi-icon"><i class="bi bi-calendar-month"></i></div>
                             <div class="kpi-value" id="monthRevenue">0 TZS</div>
                             <div class="kpi-label">Mapato Mwezi</div>
-                            <div class="kpi-sub">Faida: <span id="monthProfit">0</span></div>
+                            <div class="kpi-sub">&nbsp;</div>
                         </div>
                     </div>
                     <div class="col-6 col-xl-3">
@@ -436,8 +436,9 @@
                                         <th>SKU</th>
                                         <th>Jina</th>
                                         <th>Kategoria</th>
-                                        <th>Bei Jumla</th>
-                                        <th>Bei Rejareja</th>
+                                        <th>Bei kununua</th>
+                                        <th>Bei kuuza</th>
+                                        <th>Faida/unit</th>
                                         <th>Kipimo</th>
                                         <th>Stock</th>
                                         <th>Vitendo</th>
@@ -731,11 +732,16 @@
                     <span id="creditsLoanAlertText"></span>
                 </div>
                 <div class="data-card">
-                    <div class="data-card-header">
-                        <h5><i class="bi bi-credit-card me-2"></i>Madeni ya Wateja</h5>
-                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="printDebtsStatement()">
-                            <i class="bi bi-printer me-1"></i>Chapisha orodha
-                        </button>
+                    <div class="data-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-credit-card me-2"></i>Madeni ya Wateja</h5>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="showAddDebtModal()">
+                                <i class="bi bi-plus-lg me-1"></i>Ongeza deni
+                            </button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="printDebtsStatement()">
+                                <i class="bi bi-printer me-1"></i>Chapisha orodha
+                            </button>
+                        </div>
                     </div>
                     <div class="table-responsive">
                         <table class="table">
@@ -1210,7 +1216,7 @@
                         <button class="btn btn-sm btn-primary" onclick="loadReceiptQueue()">Refresh</button>
                     </div>
                     <div class="p-3">
-                        <p class="text-muted mb-3" id="receiptQueueNote">Finished sales print themselves on the shop 80mm printer. This screen is the queue. View opens a copy.</p>
+                        <p class="text-muted mb-3" id="receiptQueueNote">Orodha ya risiti. Chapisha kwa mkono kutoka hapa au Mauzo. Hakuna uchapishaji wa otomatiki.</p>
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
@@ -1438,13 +1444,17 @@
                                 <label class="form-label">Barcode</label>
                                 <input type="text" class="form-control" id="productBarcode" name="barcode">
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Bei ya Jumla (TZS) *</label>
-                                <input type="number" class="form-control" id="productWholesalePrice" name="wholesalePrice" required>
+                            <div class="col-md-4">
+                                <label class="form-label">Bei ya kununua (TZS) *</label>
+                                <input type="number" class="form-control" id="productWholesalePrice" name="wholesalePrice" min="0" step="0.01" required oninput="updateProductMarginPreview()">
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Bei ya Rejareja (TZS) *</label>
-                                <input type="number" class="form-control" id="productRetailPrice" name="retailPrice" required>
+                            <div class="col-md-4">
+                                <label class="form-label">Bei ya kuuza (TZS) *</label>
+                                <input type="number" class="form-control" id="productRetailPrice" name="retailPrice" min="0" step="0.01" required oninput="updateProductMarginPreview()">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Faida / unit</label>
+                                <input type="text" class="form-control" id="productMarginPreview" readonly tabindex="-1" value="0 TZS">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label">Kipimo</label>
@@ -1978,6 +1988,56 @@
         </div>
     </div>
 
+    <!-- Manual debt / correction Modal -->
+    <div class="modal fade" id="addDebtModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Ongeza deni (marekebisho)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small mb-3">Tumia hii wakati muuzaji alikosea kuweka mteja kama amelipa kamili, au unahitaji kurekodi baki/deni kwa mkono.</p>
+                    <div class="mb-3">
+                        <label class="form-label">Mteja (orodha)</label>
+                        <select class="form-select" id="manualDebtCustomerId" onchange="onManualDebtCustomerPicked()">
+                            <option value="">— Chagua mteja au andika jina chini —</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-7">
+                            <label class="form-label">Jina la mteja *</label>
+                            <input type="text" class="form-control" id="manualDebtCustomerName" required>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">Simu</label>
+                            <input type="text" class="form-control" id="manualDebtCustomerPhone">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Kiasi cha deni (TZS) *</label>
+                        <input type="number" class="form-control" id="manualDebtAmount" min="0.01" step="0.01" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Siku za deni *</label>
+                        <select class="form-select" id="manualDebtCreditDays">
+                            <option value="7">Siku 7</option>
+                            <option value="10">Siku 10</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Maelezo</label>
+                        <textarea class="form-control" id="manualDebtNote" rows="2" placeholder="mf. Marekebisho — malipo hayajakamilika"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Ghairi</button>
+                    <button type="button" class="btn btn-primary" onclick="saveManualDebt()">Hifadhi deni</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Debt payment receipts / edit -->
     <div class="modal fade" id="debtReceiptsModal" tabindex="-1">
         <div class="modal-dialog modal-lg">
@@ -2080,16 +2140,19 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="col-md-2">
-                            <input type="number" class="form-control form-control-sm" id="purchaseQty" placeholder="Qty">
+                        <div class="col-md-1">
+                            <input type="number" class="form-control form-control-sm" id="purchaseQty" placeholder="Qty" min="1">
                         </div>
                         <div class="col-md-2">
-                            <input type="number" class="form-control form-control-sm" id="purchaseCostPrice" placeholder="Cost">
+                            <input type="number" class="form-control form-control-sm" id="purchaseCostPrice" placeholder="Bei kununua" min="0" step="0.01" title="Bei ya kununua">
+                        </div>
+                        <div class="col-md-2">
+                            <input type="number" class="form-control form-control-sm" id="purchaseSellPrice" placeholder="Bei kuuza" min="0" step="0.01" title="Bei ya kuuza">
                         </div>
                         <div class="col-md-2">
                             <input type="text" class="form-control form-control-sm" id="purchaseBatch" placeholder="Batch">
                         </div>
-                        <div class="col-md-2">
+                        <div class="col-md-1">
                             <input type="date" class="form-control form-control-sm" id="purchaseExpiry">
                         </div>
                         <div class="col-md-1">
@@ -2105,7 +2168,8 @@
                                 <tr>
                                     <th>Bidhaa</th>
                                     <th>Qty</th>
-                                    <th>Cost</th>
+                                    <th>Bei kununua</th>
+                                    <th>Bei kuuza</th>
                                     <th>Total</th>
                                     <th></th>
                                 </tr>
@@ -2113,7 +2177,7 @@
                             <tbody id="purchaseItemsList"></tbody>
                             <tfoot>
                                 <tr>
-                                    <td colspan="3" class="text-end fw-bold">JUMLA:</td>
+                                    <td colspan="4" class="text-end fw-bold">JUMLA:</td>
                                     <td class="fw-bold" id="purchaseTotal">0 TZS</td>
                                     <td></td>
                                 </tr>
@@ -2398,7 +2462,6 @@
     </div>
     
     <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-    <script src="https://js.pusher.com/8.4.0/pusher.min.js"></script>
     <script src="/js/app.js"></script>
     <script>
     // Fix Bootstrap nested modals: each new modal opens above the previous one.

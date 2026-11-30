@@ -28,7 +28,6 @@ const {
     sessionExpiryReason
 } = require('./lib/security');
 const { mountLaravelSot, enabled: laravelSotEnabled } = require('./lib/laravel-sot');
-const { mountReceiptPrintHook, startReceiptPrintAgent } = require('./lib/receipt-auto-print');
 const httpProxy = require('http-proxy');
 
 const app = express();
@@ -70,7 +69,6 @@ if (process.env.TRUST_PROXY) {
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-mountReceiptPrintHook(app);
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
@@ -3734,7 +3732,6 @@ ${lanLines}
         checkAlerts();
     }, 60 * 60 * 1000);
     alertTimer.unref();
-    startReceiptPrintAgent();
 });
 
 server.on('upgrade', (req, socket, head) => {
