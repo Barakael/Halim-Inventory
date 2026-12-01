@@ -126,7 +126,8 @@ class DashboardController extends Controller
         }
 
         $todayProfit = $this->realizedProfit($shopId, $today->copy()->startOfDay());
-        $monthProfit = $this->realizedProfit($shopId, Carbon::now()->startOfMonth());
+        $weekProfit = $this->realizedProfit($shopId, $today->copy()->startOfWeek());
+        $monthProfit = $this->realizedProfit($shopId, $today->copy()->startOfMonth());
 
         $purchaseAgg = Purchase::forShop($shopId)
             ->where('status', '!=', 'cancelled')
@@ -209,6 +210,7 @@ class DashboardController extends Controller
                     'profit' => $todayProfit,
                     'payment_split' => $paymentSplit,
                 ],
+                'week_profit' => $weekProfit,
                 'month_profit' => $monthProfit,
                 'suppliers' => $suppliers,
                 'supplier_debts' => $supplierDebts,

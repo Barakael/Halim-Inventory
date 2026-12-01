@@ -53,10 +53,6 @@
                 <i class="bi bi-receipt"></i>
                 <span>Mauzo</span>
             </a>
-            <a class="menu-item" href="/receipts" data-page="receipts" data-role="admin,super_admin">
-                <i class="bi bi-printer"></i>
-                <span>Risiti</span>
-            </a>
 
             <a class="menu-item" href="/credits" data-page="credits" data-role="admin,cashier,storekeeper,super_admin">
                 <i class="bi bi-credit-card"></i>
@@ -514,7 +510,6 @@
                 <div class="data-card">
                     <div class="data-card-header">
                         <h5><i class="bi bi-receipt me-2"></i>Historia ya Mauzo</h5>
-                        <small class="text-muted">Admin: bofya ikoni ya printer kuchapisha risiti kwenye POS-80</small>
                     </div>
 
                     <!-- Filter bar -->
@@ -731,14 +726,23 @@
                     <i class="bi bi-exclamation-triangle-fill me-2"></i>
                     <span id="creditsLoanAlertText"></span>
                 </div>
+                <div class="alert alert-info d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3" id="manualDebtBanner">
+                    <div>
+                        <strong>Ongeza deni kwa mkono</strong>
+                        <div class="small mb-0">Tumia hii kwa marekebisho — mf. muuzaji alikosea kuweka mteja kama amelipa kamili.</div>
+                    </div>
+                    <button type="button" class="btn btn-primary" onclick="showAddDebtModal()">
+                        <i class="bi bi-plus-lg me-1"></i>Ongeza deni
+                    </button>
+                </div>
                 <div class="data-card">
                     <div class="data-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
                         <h5 class="mb-0"><i class="bi bi-credit-card me-2"></i>Madeni ya Wateja</h5>
                         <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-primary btn-sm" onclick="showAddDebtModal()">
+                            <button type="button" class="btn btn-primary" onclick="showAddDebtModal()">
                                 <i class="bi bi-plus-lg me-1"></i>Ongeza deni
                             </button>
-                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="printDebtsStatement()">
+                            <button type="button" class="btn btn-outline-primary" onclick="printDebtsStatement()">
                                 <i class="bi bi-printer me-1"></i>Chapisha orodha
                             </button>
                         </div>
@@ -1208,38 +1212,6 @@
                 </div>
             </section>
      
-            <!-- Settings Page (includes Matawi + Activity Logs as tabs) -->
-            <section class="page-section" id="page-receipts">
-                <div class="data-card">
-                    <div class="data-card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0"><i class="bi bi-printer me-2"></i>Receipt queue</h5>
-                        <button class="btn btn-sm btn-primary" onclick="loadReceiptQueue()">Refresh</button>
-                    </div>
-                    <div class="p-3">
-                        <p class="text-muted mb-3" id="receiptQueueNote">Orodha ya risiti. Chapisha kwa mkono kutoka hapa au Mauzo. Hakuna uchapishaji wa otomatiki.</p>
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Receipt</th>
-                                        <th>Time</th>
-                                        <th>Cashier</th>
-                                        <th>Customer</th>
-                                        <th>Payment</th>
-                                        <th>Total</th>
-                                        <th>Status</th>
-                                        <th></th>
-                                    </tr>
-                                </thead>
-                                <tbody id="receiptQueueBody">
-                                    <tr><td colspan="8" class="text-center text-muted">Loading…</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
             <section class="page-section" id="page-settings">
                 <!-- Tab Navigation -->
                 <ul class="nav nav-tabs mb-4" id="settingsTabs">
@@ -1317,20 +1289,6 @@
                                                     <option value="58">58mm (POS printer)</option>
                                                     <option value="80">80mm (Bluetooth phone printer)</option>
                                                 </select>
-                                            </div>
-                                            <div class="col-md-6 d-flex align-items-end">
-                                                <div class="form-check mb-2">
-                                                    <input class="form-check-input" type="checkbox" id="settingSkipBuiltinPrinter">
-                                                    <label class="form-check-label" for="settingSkipBuiltinPrinter">Skip built-in POS printer</label>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label">Network printer IP (80mm LAN)</label>
-                                                <input type="text" class="form-control" id="settingNetworkPrinterHost" placeholder="192.168.10.222">
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label">Network printer port</label>
-                                                <input type="number" class="form-control" id="settingNetworkPrinterPort" value="9100" min="1" max="65535">
                                             </div>
                                             <div class="col-12">
                                                 <button type="submit" class="btn btn-primary">
@@ -2462,7 +2420,7 @@
     </div>
     
     <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-    <script src="/js/app.js"></script>
+    <script src="/js/app.js?v=20261201-madeni"></script>
     <script>
     // Fix Bootstrap nested modals: each new modal opens above the previous one.
     (function () {

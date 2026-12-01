@@ -119,9 +119,6 @@ function formatReceiptDate(value) {
  */
 function renderSaleReceiptHtml(sale, settings = {}) {
     const paperMm = Number(settings.receiptPaperMm) === 80 ? 80 : 58;
-    const autoPrint = !!settings.autoPrint;
-    const printJobId = settings.printJobId != null ? String(settings.printJobId) : '';
-    const saleIdAttr = sale.id != null ? String(sale.id) : '';
     const fmt = (n) => Number(n || 0).toLocaleString('en-US');
     const dateStr = formatReceiptDate(sale.createdAt || sale.completedAt);
     const paymentMethodLabel = {
@@ -259,36 +256,8 @@ ${sale.isCredit ? '<div class="credit-warning">⚠ MAUZO YA MKOPO</div>' : ''}
 </div>
 </div>
 <div class="no-print" style="text-align:center;margin-top:10px;font-size:12px;color:#444;">
-  Preview only. Office printing uses the Windows POS-80 printer.
+  Preview — tumia Print ya browser ikiwa unahitaji nakala.
 </div>
-<script>
-(function () {
-  var jobId = ${JSON.stringify(printJobId)};
-  var saleId = ${JSON.stringify(saleIdAttr)};
-  var shouldAutoPrint = ${autoPrint ? 'true' : 'false'};
-  function notifyPrinted() {
-    try {
-      if (window.opener) {
-        window.opener.postMessage({ type: 'haslim-receipt-printed', jobId: jobId, saleId: saleId }, window.location.origin);
-      }
-    } catch (e) {}
-  }
-  window.addEventListener('afterprint', function () {
-    notifyPrinted();
-    if (shouldAutoPrint) {
-      setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
-    }
-  });
-  if (shouldAutoPrint) {
-    window.addEventListener('load', function () {
-      setTimeout(function () {
-        try { window.focus(); window.print(); } catch (e) {}
-        setTimeout(notifyPrinted, 2500);
-      }, 400);
-    });
-  }
-})();
-</script>
 </body>
 </html>`;
 }
@@ -885,8 +854,6 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             const merged = {
                 ...(settings || {}),
                 receiptPaperMm: 80,
-                autoPrint: String(req.query.autoprint || '') === '1',
-                printJobId: req.query.job_id || '',
             };
             res.setHeader('Content-Type', 'text/html; charset=UTF-8');
             return res.send(renderSaleReceiptHtml(sale, merged));
@@ -1510,7 +1477,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         });
     });
 
-    app.put('/api/products/:id', isAuthenticated, hasRole('admin', 'storekeeper'), async (req, res) => {
+    app.put('/api/products/:id', isAuthenticated, hasRole('admin', 'storekeeper', 'super_admin'), async (req, res) => {
         const b = req.body || {};
         const body = {
             name: b.name,

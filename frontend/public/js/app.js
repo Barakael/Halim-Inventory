@@ -578,7 +578,6 @@ function navigateTo(page, updateUrl = true) {
         categories: 'Stoo',
         stock: 'Stoo',
         sales: 'Mauzo',
-        receipts: 'Risiti',
         purchases: 'Manunuzi',
         suppliers: 'Wasambazaji',
         'supplier-statement': 'Taarifa ya Msambazaji',
@@ -647,9 +646,6 @@ async function loadPageData(page) {
             break;
         case 'sales':
             await loadSales();
-            break;
-        case 'receipts':
-            await loadReceiptQueue();
             break;
         case 'purchases':
             await loadPurchases();
@@ -900,7 +896,7 @@ function renderSuperAdminDashboard(data) {
             <div class="col-6 col-xl-3">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(sales.total || 0)}</div>
-                    <div class="kpi-label">Sales today</div>
+                    <div class="kpi-label">Mauzo ya Leo</div>
                     <div class="kpi-sub">${sales.count || 0} sales</div>
                 </div>
             </div>
@@ -908,19 +904,19 @@ function renderSuperAdminDashboard(data) {
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(sales.profit || 0)}</div>
                     <div class="kpi-label">Faida leo</div>
-                    <div class="kpi-sub">Mwezi: ${formatCurrency(data.month_profit || 0)}</div>
+                    <div class="kpi-sub">Wiki: ${formatCurrency(data.week_profit || 0)} · Mwezi: ${formatCurrency(data.month_profit || 0)}</div>
                 </div>
             </div>
             <div class="col-6 col-xl-3">    
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.supplier_debt_total || 0)}</div>
-                    <div class="kpi-label">Wasambazaji debt</div>
+                    <div class="kpi-label">Wasambazaji Madeni</div>
                 </div>
             </div>
             <div class="col-6 col-xl-3">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.sales_debt_total || 0)}</div>
-                    <div class="kpi-label">Sales debt</div>
+                    <div class="kpi-label">Madeni ya wateja</div>
                 </div>
             </div>
             <div class="col-6 col-xl-3">
@@ -1032,78 +1028,6 @@ async function loadSuperAdminDashboard() {
     const data = result.data || {};
     if (mill.success) data.mill = mill.data || mill;
     superRoot.innerHTML = renderSuperAdminDashboard(data);
-}
-
-// Manual receipt queue (no auto-print / no floating banner).
-async function markReceiptJobPrinted(jobId) {
-    if (!jobId) return;
-    const result = await api(`/api/receipt-jobs/${jobId}/printed`, { method: 'POST' });
-    if (result && result.success !== false) {
-        try { loadReceiptQueue(); } catch (_) { /* ignore */ }
-    }
-}
-
-window.addEventListener('message', (event) => {
-    if (event.origin !== window.location.origin) return;
-    if (!event.data || event.data.type !== 'haslim-receipt-printed') return;
-    markReceiptJobPrinted(event.data.jobId);
-});
-
-function printQueuedReceiptJob(jobId, saleId) {
-    if (!jobId || !saleId) return false;
-    const url = `/api/sales/${saleId}/receipt?autoprint=1&job_id=${encodeURIComponent(jobId)}`;
-    const popup = window.open(url, `receipt-${jobId}`, 'width=420,height=720');
-    if (!popup) {
-        showToast('Ruhusu pop-ups ili kuchapisha risiti', 'warning');
-        return false;
-    }
-    setTimeout(() => { markReceiptJobPrinted(jobId); }, 8000);
-    return true;
-}
-
-async function loadReceiptQueue() {
-    const body = document.getElementById('receiptQueueBody');
-    const note = document.getElementById('receiptQueueNote');
-    if (!body) return;
-    body.innerHTML = '<tr><td colspan="8" class="text-center text-muted">Loading…</td></tr>';
-    const result = await api('/api/receipt-jobs');
-    if (!result.success) {
-        body.innerHTML = `<tr><td colspan="8" class="text-center text-danger">${escHtml(result.message || 'Failed')}</td></tr>`;
-        return;
-    }
-    if (note) {
-        note.textContent = result.can_print
-            ? 'Chapisha kwa mkono kutoka hapa au kutoka Mauzo. Hakuna uchapishaji wa otomatiki.'
-            : 'You can view receipts. Printing stays with admin.';
-    }
-    const rows = result.data || [];
-    if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="8" class="text-center text-muted">No receipts yet.</td></tr>';
-        return;
-    }
-    body.innerHTML = rows.map((job) => {
-        const status = job.status === 'printed'
-            ? '<span class="badge bg-success">Printed</span>'
-            : '<span class="badge bg-warning text-dark">Queued</span>';
-        const printBtn = job.status !== 'printed' && result.can_print
-            ? `<button class="btn btn-sm btn-warning" onclick="printQueuedReceiptJob('${escHtml(String(job.id))}','${escHtml(String(job.sale_id))}')">Print</button>`
-            : '';
-        return `
-            <tr>
-                <td>${escHtml(job.serial_number || job.sale_id)}</td>
-                <td>${formatDateTime(job.created_at)}</td>
-                <td>${escHtml(job.cashier_name || '')}</td>
-                <td>${escHtml(job.customer_name || 'Walk-in')}</td>
-                <td>${escHtml(job.payment_method || '')}</td>
-                <td>${formatCurrency(job.amount || 0)}</td>
-                <td>${status}</td>
-                <td class="d-flex gap-1">
-                    <button class="btn btn-sm btn-info" onclick="printReceipt('${job.sale_id}')">View</button>
-                    ${printBtn}
-                </td>
-            </tr>
-        `;
-    }).join('');
 }
 
 async function loadDashboard() {
@@ -3124,29 +3048,17 @@ function printReceipt(saleId) {
     return printSaleReceipt(saleId, { previewOnly: true });
 }
 
-/** Print from Mauzo — user click so the browser allows the print dialog. */
-async function printSaleReceipt(saleId, { previewOnly = false } = {}) {
+/** Open receipt from Mauzo — preview only (no office auto-print queue). */
+async function printSaleReceipt(saleId, { previewOnly = true } = {}) {
     const role = currentUser && currentUser.role;
     if (!['admin', 'owner', 'super_admin'].includes(role)) {
         showToast('Receipt printing is for admin.', 'info');
         return;
     }
-    let jobId = '';
-    if (!previewOnly) {
-        const queued = await api('/api/receipt-jobs?status=queued');
-        if (queued.success) {
-            const job = (queued.data || []).find((j) => String(j.sale_id) === String(saleId));
-            if (job) jobId = String(job.id);
-        }
-    }
-    const params = new URLSearchParams();
-    if (!previewOnly) params.set('autoprint', '1');
-    if (jobId) params.set('job_id', jobId);
-    const qs = params.toString();
-    const url = `/api/sales/${saleId}/receipt${qs ? `?${qs}` : ''}`;
+    const url = `/api/sales/${saleId}/receipt`;
     const popup = window.open(url, `receipt-sale-${saleId}`, 'width=420,height=720');
     if (!popup) {
-        showToast('Ruhusu pop-ups ili kuchapisha risiti', 'warning');
+        showToast('Ruhusu pop-ups ili kuona risiti', 'warning');
     }
 }
 
@@ -4619,12 +4531,6 @@ async function loadSettings() {
     document.getElementById('settingReceiptFooter').value = settings.receiptFooter || '';
     const paperEl = document.getElementById('settingReceiptPaper');
     if (paperEl) paperEl.value = String(settings.receiptPaperMm) === '80' ? '80' : '58';
-    const skipEl = document.getElementById('settingSkipBuiltinPrinter');
-    if (skipEl) skipEl.checked = !!settings.skipBuiltinPrinter;
-    const netHost = document.getElementById('settingNetworkPrinterHost');
-    if (netHost) netHost.value = settings.networkPrinterHost || settings.network_printer_host || '';
-    const netPort = document.getElementById('settingNetworkPrinterPort');
-    if (netPort) netPort.value = String(settings.networkPrinterPort || settings.network_printer_port || 9100);
 }
 
 async function saveSettings() {
@@ -4640,9 +4546,6 @@ async function saveSettings() {
         taxRate: parseFloat(document.getElementById('settingTaxRate').value),
         receiptFooter: document.getElementById('settingReceiptFooter').value,
         receiptPaperMm: Number(document.getElementById('settingReceiptPaper')?.value) === 80 ? 80 : 58,
-        skipBuiltinPrinter: !!document.getElementById('settingSkipBuiltinPrinter')?.checked,
-        networkPrinterHost: (document.getElementById('settingNetworkPrinterHost')?.value || '').trim() || null,
-        networkPrinterPort: parseInt(document.getElementById('settingNetworkPrinterPort')?.value, 10) || 9100,
     };
     
     const result = await api('/api/settings', { 
