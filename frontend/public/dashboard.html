@@ -433,8 +433,10 @@
                                         <th>Jina</th>
                                         <th>Kategoria</th>
                                         <th>Bei kununua</th>
-                                        <th>Bei kuuza</th>
-                                        <th>Faida/unit</th>
+                                        <th>Bei jumla</th>
+                                        <th>Rejareja</th>
+                                        <th>Faida jumla</th>
+                                        <th>Faida rejareja</th>
                                         <th>Kipimo</th>
                                         <th>Stock</th>
                                         <th>Vitendo</th>
@@ -873,6 +875,9 @@
                         <div class="d-flex gap-2 flex-wrap">
                             <button class="btn btn-outline-secondary btn-sm" onclick="navigateTo('suppliers', true)">
                                 <i class="bi bi-arrow-left me-1"></i>Rudi
+                            </button>
+                            <button class="btn btn-success btn-sm d-none" id="supplierStatementPayBtn" type="button" onclick="payCurrentSupplierStatementDebt()">
+                                <i class="bi bi-cash-coin me-1"></i>Lipa
                             </button>
                             <button class="btn btn-primary btn-sm" id="supplierStatementPrintBtn" onclick="printSupplierStatement()">
                                 <i class="bi bi-printer me-1"></i>Chapisha PDF
@@ -1403,16 +1408,26 @@
                                 <input type="text" class="form-control" id="productBarcode" name="barcode">
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label">Bei ya kununua (TZS) *</label>
+                                <label class="form-label">Bei ya kununua (TZS)</label>
+                                <input type="number" class="form-control" id="productCostPrice" name="costPrice" min="0" step="0.01" oninput="updateProductMarginPreview()">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Bei ya jumla (TZS) *</label>
                                 <input type="number" class="form-control" id="productWholesalePrice" name="wholesalePrice" min="0" step="0.01" required oninput="updateProductMarginPreview()">
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label">Bei ya kuuza (TZS) *</label>
+                                <label class="form-label">Bei ya rejareja (TZS) *</label>
                                 <input type="number" class="form-control" id="productRetailPrice" name="retailPrice" min="0" step="0.01" required oninput="updateProductMarginPreview()">
                             </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Faida / unit</label>
+                            <div class="col-md-6">
+                                <label class="form-label">Faida ya jumla</label>
+                                <input type="text" class="form-control" id="productJumlaMarginPreview" readonly tabindex="-1" value="0 TZS">
+                                <small class="text-muted">Bei jumla − bei kununua</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Faida ya rejareja</label>
                                 <input type="text" class="form-control" id="productMarginPreview" readonly tabindex="-1" value="0 TZS">
+                                <small class="text-muted">Bei rejareja − bei kununua</small>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label">Kipimo</label>
@@ -2420,7 +2435,7 @@
     </div>
     
     <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-    <script src="/js/app.js?v=20261201-stoo-nav"></script>
+    <script src="/js/app.js?v=20261202-prices"></script>
     <script>
     // Fix Bootstrap nested modals: each new modal opens above the previous one.
     (function () {
