@@ -853,151 +853,142 @@ function showStandardDashboard() {
 
 function renderSuperAdminDashboard(data) {
     const sales = data.sales_today || {};
-    const split = sales.payment_split || {};
-    const splitRows = Object.keys(split).map((method) => `
-        <tr>
-            <td>${escHtml(method)}</td>
-            <td class="text-end">${formatCurrency(split[method] || 0)}</td>
-        </tr>
-    `).join('') || '<tr><td colspan="2" class="text-muted">No sales yet today.</td></tr>';
+    const mill = data.mill || {};
+    const topN = 4;
 
-    const supplierRows = (data.suppliers || []).map((s) => `
+    const splitEntries = Object.entries(sales.payment_split || {})
+        .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
+        .slice(0, topN);
+    const splitRows = splitEntries.map(([method, amount]) => `
         <tr>
-            <td>${escHtml(s.name)}</td>
-            <td>${escHtml(s.phone || '')}</td>
-            <td class="text-end">${s.today_purchases_count || 0}</td>
-            <td class="text-end">${formatCurrency(s.brought_in || 0)}</td>
-            <td class="text-end">${formatCurrency(s.paid || 0)}</td>
-            <td class="text-end">${formatCurrency(s.open_debt || 0)}</td>
-            <td><button class="btn btn-sm btn-outline-primary" onclick="openSupplierStatement('${s.id}')">Statement</button></td>
+            <td class="text-truncate">${escHtml(method)}</td>
+            <td class="text-end text-nowrap">${formatCurrency(amount || 0)}</td>
         </tr>
-    `).join('') || '<tr><td colspan="7" class="text-muted text-center">No suppliers yet.</td></tr>';
+    `).join('') || '<tr><td colspan="2" class="text-muted">Hakuna mauzo leo.</td></tr>';
 
-    const supplierDebtRows = (data.supplier_debts || []).map((s) => `
+    const allSupplierDebts = data.supplier_debts || [];
+    const supplierDebts = allSupplierDebts.slice(0, topN);
+    const supplierDebtRows = supplierDebts.map((s) => {
+        const debt = Number(s.open_debt || 0) || 0;
+        const nameEsc = String(s.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        return `
         <tr>
-            <td>${escHtml(s.name)}</td>
-            <td>${escHtml(s.phone || '')}</td>
-            <td class="text-end">${formatCurrency(s.open_debt || 0)}</td>
-        </tr>
-    `).join('') || '<tr><td colspan="3" class="text-muted text-center">No supplier debt.</td></tr>';
+            <td class="text-truncate" style="max-width:9rem">${escHtml(s.name || '')}</td>
+            <td class="d-none d-sm-table-cell text-truncate" style="max-width:7rem">${escHtml(s.phone || '')}</td>
+            <td class="text-end text-nowrap">${formatCurrency(debt)}</td>
+            <td class="text-end text-nowrap">
+                <button type="button" class="btn btn-sm btn-success py-0 px-2"
+                    onclick="showSupplierPaymentModal('${s.id}','${nameEsc}',${debt})">Lipa</button>
+            </td>
+        </tr>`;
+    }).join('') || '<tr><td colspan="4" class="text-muted text-center">Hakuna deni.</td></tr>';
 
-    const salesDebtRows = (data.sales_debts || []).map((c) => `
+    const salesDebts = (data.sales_debts || []).slice(0, topN);
+    const salesDebtRows = salesDebts.map((c) => `
         <tr>
-            <td>${escHtml(c.name)}</td>
-            <td>${escHtml(c.phone || '')}</td>
-            <td class="text-end">${formatCurrency(c.open_debt || 0)}</td>
+            <td class="text-truncate" style="max-width:9rem">${escHtml(c.name || '')}</td>
+            <td class="d-none d-sm-table-cell text-truncate" style="max-width:7rem">${escHtml(c.phone || '')}</td>
+            <td class="text-end text-nowrap">${formatCurrency(c.open_debt || 0)}</td>
         </tr>
-    `).join('') || '<tr><td colspan="3" class="text-muted text-center">No sales debt.</td></tr>';
-
-    const statements = data.statements || {};
+    `).join('') || '<tr><td colspan="3" class="text-muted text-center">Hakuna deni.</td></tr>';
 
     return `
-        <div class="row g-3 mb-3">
-            <div class="col-6 col-xl-3">
+        <div class="row g-2 g-md-3 mb-3 super-kpi-row">
+            <div class="col-6 col-md-3">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(sales.total || 0)}</div>
                     <div class="kpi-label">Mauzo ya Leo</div>
-                    <div class="kpi-sub">${sales.count || 0} sales</div>
+                    <div class="kpi-sub">${sales.count || 0} mauzo</div>
                 </div>
             </div>
-            <div class="col-6 col-xl-3">
+            <div class="col-6 col-md-3">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(sales.profit || 0)}</div>
                     <div class="kpi-label">Faida leo</div>
-                    <div class="kpi-sub">Wiki: ${formatCurrency(data.week_profit || 0)} · Mwezi: ${formatCurrency(data.month_profit || 0)}</div>
+                    <div class="kpi-sub">Jumla ${formatCurrency(sales.profit_jumla || 0)} · Rejareja ${formatCurrency(sales.profit_rejareja || 0)}</div>
                 </div>
             </div>
-            <div class="col-6 col-xl-3">    
+            <div class="col-6 col-md-3" role="button" tabindex="0" onclick="navigateTo('suppliers', true)" title="Fungua wasambazaji">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.supplier_debt_total || 0)}</div>
                     <div class="kpi-label">Wasambazaji Madeni</div>
+                    <div class="kpi-sub">${allSupplierDebts.length} deni · bofya</div>
                 </div>
             </div>
-            <div class="col-6 col-xl-3">
+            <div class="col-6 col-md-3" role="button" tabindex="0" onclick="navigateTo('credits', true)" title="Fungua madeni ya wateja">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.sales_debt_total || 0)}</div>
                     <div class="kpi-label">Madeni ya wateja</div>
-                </div>
-            </div>
-            <div class="col-6 col-xl-3">
-                <div class="kpi-card kpi-blue">
-                    <div class="kpi-value">${formatCurrency((data.mill || {}).pack_sales_total || 0)}</div>
-                    <div class="kpi-label">Mauzo ya Mashineni</div>
-                    <div class="kpi-sub">Sembe ${(data.mill || {}).sembe_kg || 0}kg · Dona ${(data.mill || {}).dona_kg || 0}kg</div>
+                    <div class="kpi-sub">bofya fungua</div>
                 </div>
             </div>
         </div>
-        <div class="row g-3 mb-3" id="superMillKpis">
-            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Mahindi (in)</div><div class="fs-5 fw-bold">${Number((data.mill || {}).maize_kg_in || 0).toLocaleString()} kg</div></div></div>
-            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Processed</div><div class="fs-5 fw-bold">${Number((data.mill || {}).maize_kg_processed || 0).toLocaleString()} kg</div></div></div>
-            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Deni mawakala</div><div class="fs-5 fw-bold">${formatCurrency((data.mill || {}).agent_debt_open || 0)}</div></div></div>
-            <div class="col-6 col-md-3"><div class="data-card p-3"><div class="text-muted small">Deni wanunuzi unga</div><div class="fs-5 fw-bold">${formatCurrency((data.mill || {}).buyer_debt_open || 0)}</div></div></div>
+        <div class="row g-2 g-md-3 mb-3" id="superMillKpis">
+            <div class="col-6 col-md-3"><div class="data-card p-2 p-md-3"><div class="text-muted small">Mauzo mashineni</div><div class="fs-6 fs-md-5 fw-bold text-truncate">${formatCurrency(mill.pack_sales_total || 0)}</div><div class="small text-muted text-truncate">Sembe ${mill.sembe_kg || 0}kg · Dona ${mill.dona_kg || 0}kg</div></div></div>
+            <div class="col-6 col-md-3"><div class="data-card p-2 p-md-3"><div class="text-muted small">Mahindi (in)</div><div class="fs-6 fs-md-5 fw-bold">${Number(mill.maize_kg_in || 0).toLocaleString()} kg</div></div></div>
+            <div class="col-6 col-md-3"><div class="data-card p-2 p-md-3"><div class="text-muted small">Deni mawakala</div><div class="fs-6 fs-md-5 fw-bold text-truncate">${formatCurrency(mill.agent_debt_open || 0)}</div></div></div>
+            <div class="col-6 col-md-3"><div class="data-card p-2 p-md-3"><div class="text-muted small">Deni wanunuzi</div><div class="fs-6 fs-md-5 fw-bold text-truncate">${formatCurrency(mill.buyer_debt_open || 0)}</div></div></div>
         </div>
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-lg-4">
+        <div class="row g-2 g-md-3 mb-3">
+            <div class="col-12 col-md-4">
                 <div class="data-card h-100">
-                    <div class="data-card-header"><h5 class="mb-0">Payment split today</h5></div>
+                    <div class="data-card-header py-2 px-3"><h6 class="mb-0">Malipo leo</h6></div>
                     <div class="table-responsive">
-                        <table class="table mb-0"><tbody>${splitRows}</tbody></table>
+                        <table class="table table-sm mb-0 align-middle"><tbody>${splitRows}</tbody></table>
                     </div>
                 </div>
             </div>
-            <div class="col-12 col-lg-8">
+            <div class="col-12 col-md-8">
                 <div class="data-card h-100">
-                    <div class="data-card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0">Madeni</h5>
-                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="navigateTo('credits', true)">
-                            Fungua Madeni
-                        </button>
+                    <div class="data-card-header py-2 px-3 d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                        <h6 class="mb-0">Madeni</h6>
+                        <div class="d-flex gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="navigateTo('credits', true)">Wateja</button>
+                            <button type="button" class="btn btn-sm btn-outline-success" onclick="navigateTo('suppliers', true)">Wasambazaji</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigateTo('mill-madeni', true)">Mashineni</button>
+                        </div>
                     </div>
-                    <div class="p-3">
-                        <div class="d-flex justify-content-between mb-2">
-                            <span>Deni la mauzo (wateja)</span>
-                            <strong>${formatCurrency(data.sales_debt_total || 0)}</strong>
+                    <div class="p-2 p-md-3">
+                        <div class="d-flex justify-content-between gap-2 mb-2 small">
+                            <span class="text-truncate">Wateja</span>
+                            <strong class="text-nowrap">${formatCurrency(data.sales_debt_total || 0)}</strong>
                         </div>
-                        <div class="d-flex justify-content-between mb-2">
-                            <span>Deni la wasambazaji</span>
-                            <strong>${formatCurrency(data.supplier_debt_total || 0)}</strong>
+                        <div class="d-flex justify-content-between gap-2 mb-2 small">
+                            <span class="text-truncate">Wasambazaji</span>
+                            <strong class="text-nowrap">${formatCurrency(data.supplier_debt_total || 0)}</strong>
                         </div>
-                        <div class="d-flex justify-content-between">
-                            <span>Deni mashineni (mawakala + wanunuzi)</span>
-                            <strong>${formatCurrency(((data.mill || {}).agent_debt_open || 0) + ((data.mill || {}).buyer_debt_open || 0))}</strong>
+                        <div class="d-flex justify-content-between gap-2 small">
+                            <span class="text-truncate">Mashineni</span>
+                            <strong class="text-nowrap">${formatCurrency((mill.agent_debt_open || 0) + (mill.buyer_debt_open || 0))}</strong>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="data-card mb-3">
-            <div class="data-card-header"><h5 class="mb-0">Wasambazaji</h5></div>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>Name</th><th>Phone</th><th>Today</th><th>Brought in</th><th>Paid</th><th>Deni</th><th></th>
-                        </tr>
-                    </thead>
-                    <tbody>${supplierRows}</tbody>
-                </table>
-            </div>
-        </div>
-        <div class="row g-3">
-            <div class="col-12 col-lg-6">
+        <div class="row g-2 g-md-3">
+            <div class="col-12 col-md-6">
                 <div class="data-card h-100">
-                    <div class="data-card-header"><h5 class="mb-0">Debts from wasambazaji</h5></div>
+                    <div class="data-card-header py-2 px-3 d-flex justify-content-between align-items-center gap-2">
+                        <h6 class="mb-0">Deni wasambazaji</h6>
+                        <button type="button" class="btn btn-sm btn-link p-0" onclick="navigateTo('suppliers', true)">Ona zote</button>
+                    </div>
                     <div class="table-responsive">
-                        <table class="table mb-0">
-                            <thead><tr><th>Supplier</th><th>Phone</th><th class="text-end">Open deni</th></tr></thead>
+                        <table class="table table-sm mb-0 align-middle">
+                            <thead><tr><th>Jina</th><th class="d-none d-sm-table-cell">Simu</th><th class="text-end">Deni</th><th class="text-end">Lipa</th></tr></thead>
                             <tbody>${supplierDebtRows}</tbody>
                         </table>
                     </div>
                 </div>
             </div>
-            <div class="col-12 col-lg-6">
+            <div class="col-12 col-md-6">
                 <div class="data-card h-100">
-                    <div class="data-card-header"><h5 class="mb-0">Debts from sales</h5></div>
+                    <div class="data-card-header py-2 px-3 d-flex justify-content-between align-items-center gap-2">
+                        <h6 class="mb-0">Deni mauzo</h6>
+                        <button type="button" class="btn btn-sm btn-link p-0" onclick="navigateTo('credits', true)">Ona zote</button>
+                    </div>
                     <div class="table-responsive">
-                        <table class="table mb-0">
-                            <thead><tr><th>Customer</th><th>Phone</th><th class="text-end">Open deni</th></tr></thead>
+                        <table class="table table-sm mb-0 align-middle">
+                            <thead><tr><th>Mteja</th><th class="d-none d-sm-table-cell">Simu</th><th class="text-end">Deni</th></tr></thead>
                             <tbody>${salesDebtRows}</tbody>
                         </table>
                     </div>
