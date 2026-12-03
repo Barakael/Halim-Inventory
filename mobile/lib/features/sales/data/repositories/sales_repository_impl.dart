@@ -15,10 +15,12 @@ class SalesRepositoryImpl implements SalesRepository {
     final items = rawItems.map((e) {
       final m = e as Map<String, dynamic>;
       final pid = m['product_id'] ?? m['productId'];
+      final saleType = m['sale_type'] ?? m['saleType'];
       return {
         'product_id': pid is int ? pid : int.tryParse(pid.toString()) ?? pid,
         'quantity': m['quantity'],
         if (m['price'] != null) 'price': m['price'],
+        if (saleType != null) 'sale_type': saleType.toString(),
       };
     }).toList();
 
