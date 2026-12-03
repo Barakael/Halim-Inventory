@@ -42,13 +42,16 @@ class ProductController extends Controller
         $shopId = $request->user()->shop_id;
         $categoryId = $this->resolveCategoryId($shopId, $data);
 
+        [$buying, $jumla] = $this->resolveBuyingAndJumla($data);
+
         $product = Product::create([
             'shop_id' => $shopId,
             'category_id' => $categoryId,
             'name' => $data['name'],
             'description' => $data['description'] ?? null,
             'price' => $data['price'] ?? 0,
-            'cost_price' => $data['cost_price'] ?? $data['cost'] ?? 0,
+            'cost_price' => $buying,
+            'wholesale_price' => $jumla,
             'barcode' => $data['barcode'] ?? null,
             'sku' => $data['sku'] ?? $data['barcode'] ?? null,
             'unit' => $data['unit'] ?? 'pcs',
@@ -78,9 +81,8 @@ class ProductController extends Controller
             }
         }
 
-        if (array_key_exists('cost_price', $data) || array_key_exists('cost', $data)) {
-            $product->cost_price = $data['cost_price'] ?? $data['cost'];
-        }
+        $this->applyBuyingAndJumla($product, $data);
+
         if (array_key_exists('stock', $data)) {
             $product->stock = (int) $data['stock'];
         }
@@ -132,8 +134,11 @@ class ProductController extends Controller
             'name' => ($updating ? 'sometimes|' : '').'required|string|max:255',
             'description' => 'nullable|string',
             'price' => 'nullable|numeric|min:0',
+            'buying_price' => 'nullable|numeric|min:0',
             'cost_price' => 'nullable|numeric|min:0',
             'cost' => 'nullable|numeric|min:0',
+            'wholesale_price' => 'nullable|numeric|min:0',
+            'wholesalePrice' => 'nullable|numeric|min:0',
             'barcode' => 'nullable|string|max:100',
             'sku' => 'nullable|string|max:100',
             'unit' => 'nullable|string|max:50',
@@ -165,5 +170,47 @@ class ProductController extends Controller
         );
 
         return $cat->id;
+    }
+
+    /**
+     * @return array{0: float, 1: float} [buying, jumla]
+     */
+    private function resolveBuyingAndJumla(array $data): array
+    {
+        $hasBuying = array_key_exists('buying_price', $data);
+        $hasJumla = array_key_exists('wholesale_price', $data) || array_key_exists('wholesalePrice', $data);
+        $hasLegacyCost = array_key_exists('cost_price', $data) || array_key_exists('cost', $data);
+
+        $buying = $hasBuying
+            ? (float) $data['buying_price']
+            : 0.0;
+        $jumla = $hasJumla
+            ? (float) ($data['wholesale_price'] ?? $data['wholesalePrice'])
+            : 0.0;
+
+        // Old H10S / legacy clients send jumla as cost_price/cost.
+        if (! $hasJumla && $hasLegacyCost) {
+            $jumla = (float) ($data['cost_price'] ?? $data['cost']);
+        }
+
+        return [$buying, $jumla];
+    }
+
+    private function applyBuyingAndJumla(Product $product, array $data): void
+    {
+        $hasBuying = array_key_exists('buying_price', $data);
+        $hasJumla = array_key_exists('wholesale_price', $data) || array_key_exists('wholesalePrice', $data);
+        $hasLegacyCost = array_key_exists('cost_price', $data) || array_key_exists('cost', $data);
+
+        if ($hasBuying) {
+            $product->cost_price = (float) $data['buying_price'];
+        }
+
+        if ($hasJumla) {
+            $product->wholesale_price = (float) ($data['wholesale_price'] ?? $data['wholesalePrice']);
+        } elseif ($hasLegacyCost && ! $hasBuying) {
+            // Legacy-only payload: cost_price means jumla, do not wipe buying.
+            $product->wholesale_price = (float) ($data['cost_price'] ?? $data['cost']);
+        }
     }
 }
