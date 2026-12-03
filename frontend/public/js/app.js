@@ -1351,6 +1351,8 @@ async function editProduct(id) {
     document.getElementById('productName').value = product.name;
     document.getElementById('productSku').value = product.sku;
     document.getElementById('productBarcode').value = product.barcode;
+    const costEl = document.getElementById('productCostPrice');
+    if (costEl) costEl.value = product.costPrice ?? 0;
     document.getElementById('productWholesalePrice').value = product.wholesalePrice ?? 0;
     document.getElementById('productRetailPrice').value = product.retailPrice;
     document.getElementById('productUnit').value = product.unit;
@@ -1779,13 +1781,14 @@ function renderSuppliersTable() {
     }
     
     tbody.innerHTML = suppliers.map(s => {
-        const debtBalance = Number(s.openDebt ?? s.open_debt ?? 0) || 0;
-        const hasDebt = debtBalance > 0;
-        const supplierNameEscaped = (s.name || '').replace(/'/g, "\\'");
-        const maelezo = s.maelezo || s.address || s.notes || '—';
-        const purchasesCount = s.purchasesCount ?? s.purchases_count ?? 0;
         const jumla = Number(s.purchasesTotal ?? s.purchases_total ?? 0) || 0;
         const paid = Number(s.paymentsTotal ?? s.payments_total ?? 0) || 0;
+        const reportedDebt = Number(s.openDebt ?? s.open_debt ?? 0) || 0;
+        const debtBalance = Math.max(reportedDebt, Math.max(0, jumla - paid));
+        const hasDebt = debtBalance > 0.009;
+        const supplierNameEscaped = (s.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const maelezo = s.maelezo || s.address || s.notes || '—';
+        const purchasesCount = s.purchasesCount ?? s.purchases_count ?? 0;
         const lastAt = s.lastPurchasedAt || s.last_purchased_at;
         
         return `
@@ -1801,17 +1804,20 @@ function renderSuppliersTable() {
             </td>
             <td class="small">${lastAt ? formatDate(lastAt) : '—'}</td>
             <td onclick="event.stopPropagation()">
-                <div class="dropdown dropup">
-                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" data-bs-display="static" aria-expanded="false" title="Vitendo" onclick="event.stopPropagation()">
-                        <i class="bi bi-three-dots-vertical"></i>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();openSupplierStatement('${s.id}')"><i class="bi bi-bank me-2"></i>Taarifa</a></li>
-                        ${hasDebt ? `<li><a class="dropdown-item text-success" href="#" onclick="event.preventDefault();event.stopPropagation();showSupplierPaymentModal('${s.id}','${supplierNameEscaped}',${debtBalance})"><i class="bi bi-cash-coin me-2"></i>Lipa</a></li>` : ''}
-                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();editSupplier('${s.id}')"><i class="bi bi-pencil me-2"></i>Hariri</a></li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();event.stopPropagation();deleteSupplier('${s.id}')"><i class="bi bi-trash me-2"></i>Futa</a></li>
-                    </ul>
+                <div class="d-flex flex-wrap gap-1 justify-content-end align-items-center">
+                    ${hasDebt ? `<button type="button" class="btn btn-sm btn-success" title="Lipa deni" onclick="event.stopPropagation();showSupplierPaymentModal('${s.id}','${supplierNameEscaped}',${debtBalance})"><i class="bi bi-cash-coin me-1"></i>Lipa</button>` : ''}
+                    <div class="dropdown dropup">
+                        <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" data-bs-display="static" aria-expanded="false" title="Vitendo" onclick="event.stopPropagation()">
+                            <i class="bi bi-three-dots-vertical"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();openSupplierStatement('${s.id}')"><i class="bi bi-bank me-2"></i>Taarifa</a></li>
+                            ${hasDebt ? `<li><a class="dropdown-item text-success" href="#" onclick="event.preventDefault();event.stopPropagation();showSupplierPaymentModal('${s.id}','${supplierNameEscaped}',${debtBalance})"><i class="bi bi-cash-coin me-2"></i>Lipa</a></li>` : ''}
+                            <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();editSupplier('${s.id}')"><i class="bi bi-pencil me-2"></i>Hariri</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();event.stopPropagation();deleteSupplier('${s.id}')"><i class="bi bi-trash me-2"></i>Futa</a></li>
+                        </ul>
+                    </div>
                 </div>
             </td>
         </tr>
@@ -2425,7 +2431,20 @@ async function saveSupplierPayment() {
         document.getElementById('supplierPaymentForm').reset();
         const receiptInput = document.getElementById('supplierPaymentReceipt');
         if (receiptInput) receiptInput.value = '';
-        await loadSuppliers();
+        const onDashboard = document.getElementById('page-dashboard')?.classList.contains('active')
+            && currentUser?.role === 'super_admin';
+        const onStatement = document.getElementById('page-supplier-statement')?.classList.contains('active');
+        if (onDashboard) {
+            await loadSuperAdminDashboard();
+        } else if (onStatement && currentSupplierStatementId) {
+            await loadSupplierStatement(
+                currentSupplierStatementId,
+                currentSupplierStatementPreset || 'month'
+            );
+            await loadSuppliers();
+        } else {
+            await loadSuppliers();
+        }
     } catch (e) {
         showToast('Hitilafu ya mtandao', 'danger');
     }
@@ -4817,10 +4836,19 @@ async function completeSale() {
         return;
     }
     
-    const items = cart.map(item => ({
-        productId: item.productId,
-        quantity: item.quantity
-    }));
+    const items = cart.map(item => {
+        const product = products.find(p => String(p.id) === String(item.productId))
+            || allProducts.find(p => String(p.id) === String(item.productId));
+        const price = saleType === 'wholesale'
+            ? (product?.wholesalePrice ?? item.price)
+            : (product?.retailPrice ?? product?.price ?? item.price);
+        return {
+            productId: item.productId,
+            quantity: item.quantity,
+            price,
+            saleType,
+        };
+    });
     
     const data = {
         items,
@@ -5452,7 +5480,7 @@ function selectPurchaseProduct(productId, productName, currentStock, unit) {
         const costEl = document.getElementById('purchaseCostPrice');
         const sellEl = document.getElementById('purchaseSellPrice');
         if (product && costEl) {
-            costEl.value = String(product.costPrice ?? product.wholesalePrice ?? '');
+            costEl.value = String(product.costPrice ?? '');
         }
         if (product && sellEl) {
             sellEl.value = String(product.retailPrice ?? product.price ?? '');
@@ -5603,6 +5631,8 @@ async function savePurchase() {
 // =========================
 let currentSupplierStatementId = null;
 let currentSupplierStatementPreset = 'month';
+let currentSupplierStatementDebt = 0;
+let currentSupplierStatementName = '';
 
 async function openLipaPurchase(purchaseId) {
     const result = await api(`/api/purchases/${purchaseId}`);
@@ -5778,13 +5808,42 @@ async function loadSupplierStatement(supplierId, preset = 'month', from, to) {
         : '<tr><td colspan="9" class="text-center text-muted">Hakuna miamala</td></tr>';
 
     const t = data.totals || {};
+    const remaining = Number(t.remaining || 0) || 0;
+    currentSupplierStatementDebt = remaining;
+    currentSupplierStatementName = supplier.name || 'Msambazaji';
+    const payBtn = document.getElementById('supplierStatementPayBtn');
+    if (payBtn) {
+        payBtn.classList.toggle('d-none', remaining <= 0.009);
+    }
     document.getElementById('supplierStatementTotals').innerHTML = `
-        <div class="row text-end">
-            <div class="col-md-4"><span class="text-muted">Uwasilishaji:</span> <strong>${formatCurrency(t.deliveries || 0)}</strong></div>
-            <div class="col-md-4"><span class="text-muted">Kilicholipwa:</span> <strong>${formatCurrency(t.paid || 0)}</strong></div>
-            <div class="col-md-4"><span class="text-muted">Deni lililobaki:</span> <strong class="text-danger">${formatCurrency(t.remaining || 0)}</strong></div>
+        <div class="row text-end align-items-center g-2">
+            <div class="col-md-3"><span class="text-muted">Uwasilishaji:</span> <strong>${formatCurrency(t.deliveries || 0)}</strong></div>
+            <div class="col-md-3"><span class="text-muted">Kilicholipwa:</span> <strong>${formatCurrency(t.paid || 0)}</strong></div>
+            <div class="col-md-3"><span class="text-muted">Deni lililobaki:</span> <strong class="text-danger">${formatCurrency(remaining)}</strong></div>
+            <div class="col-md-3">
+                ${remaining > 0.009
+                    ? `<button type="button" class="btn btn-success btn-sm" onclick="payCurrentSupplierStatementDebt()"><i class="bi bi-cash-coin me-1"></i>Lipa deni</button>`
+                    : ''}
+            </div>
         </div>
     `;
+}
+
+function payCurrentSupplierStatementDebt() {
+    if (!currentSupplierStatementId) {
+        showToast('Chagua msambazaji kwanza', 'warning');
+        return;
+    }
+    const debt = Number(currentSupplierStatementDebt || 0) || 0;
+    if (debt <= 0.009) {
+        showToast('Hakuna deni la kulipa', 'info');
+        return;
+    }
+    showSupplierPaymentModal(
+        String(currentSupplierStatementId),
+        currentSupplierStatementName || 'Msambazaji',
+        debt
+    );
 }
 
 function printSupplierStatement() {
