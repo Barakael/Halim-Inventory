@@ -91,11 +91,39 @@ class _SuperAdminDashboardPageState extends State<SuperAdminDashboardPage> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     _Stat(
-                      label: 'Sales today',
+                      label: 'Mauzo leo',
                       value: CurrencyFormatter.format(
                         (sales['total'] as num?) ?? 0,
                       ),
-                      detail: '${sales['count'] ?? 0} sales',
+                      detail:
+                          '${sales['count'] ?? 0} mauzo · Jumla ${CurrencyFormatter.format((sales['sales_jumla'] as num?) ?? 0)} · Rejareja ${CurrencyFormatter.format((sales['sales_rejareja'] as num?) ?? 0)}',
+                    ),
+                    const SizedBox(height: 8),
+                    _Stat(
+                      label: 'Faida leo',
+                      value: CurrencyFormatter.format(
+                        (sales['profit'] as num?) ?? 0,
+                      ),
+                      detail:
+                          'Jumla ${CurrencyFormatter.format((sales['profit_jumla'] as num?) ?? 0)} · Rejareja ${CurrencyFormatter.format((sales['profit_rejareja'] as num?) ?? 0)}',
+                    ),
+                    const SizedBox(height: 8),
+                    _Stat(
+                      label: 'Faida wiki',
+                      value: CurrencyFormatter.format(
+                        (_data['week_profit'] as num?) ?? 0,
+                      ),
+                      detail:
+                          'Jumla ${CurrencyFormatter.format((_data['week_profit_jumla'] as num?) ?? 0)} · Rejareja ${CurrencyFormatter.format((_data['week_profit_rejareja'] as num?) ?? 0)}',
+                    ),
+                    const SizedBox(height: 8),
+                    _Stat(
+                      label: 'Faida mwezi',
+                      value: CurrencyFormatter.format(
+                        (_data['month_profit'] as num?) ?? 0,
+                      ),
+                      detail:
+                          'Jumla ${CurrencyFormatter.format((_data['month_profit_jumla'] as num?) ?? 0)} · Rejareja ${CurrencyFormatter.format((_data['month_profit_rejareja'] as num?) ?? 0)}',
                     ),
                     const SizedBox(height: 8),
                     _Stat(
@@ -115,7 +143,7 @@ class _SuperAdminDashboardPageState extends State<SuperAdminDashboardPage> {
                     Text(
                       'Payment split today',
                       style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    )
                     const SizedBox(height: 8),
                     if (split.isEmpty)
                       const Text('No sales yet today.')
