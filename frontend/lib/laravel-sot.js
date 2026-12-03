@@ -84,10 +84,11 @@ function adaptProduct(p) {
         categoryName: p.category || null,
         sku: p.sku || '',
         barcode: p.barcode || '',
-        wholesalePrice: p.cost_price ?? 0,
+        wholesalePrice: p.wholesale_price ?? 0,
         retailPrice: p.price ?? 0,
         price: p.price ?? 0,
-        costPrice: p.cost_price ?? 0,
+        // Laravel exposes real buying as buying_price; cost_price is H10S jumla compat.
+        costPrice: p.buying_price ?? 0,
         unit: p.unit || 'pcs',
         minStock: p.low_stock_threshold ?? 10,
         currentStock: p.stock ?? 0,
