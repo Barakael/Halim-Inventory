@@ -10,6 +10,7 @@ class ProductModel {
   final String? description;
   final double price;
   final double? cost;
+  final double? wholesalePrice;
   final String? sku;
   final int stock;
   final int? minStock;
@@ -51,6 +52,9 @@ class ProductModel {
       cost: (json['cost_price'] as num?)?.toDouble() ??
           (json['cost'] as num?)?.toDouble(),
       sku: json['barcode'] == null || json['barcode'].toString().isEmpty
+      wholesalePrice: (json['wholesale_price'] as num?)?.toDouble() ??
+          (json['wholesalePrice'] as num?)?.toDouble(),
+      sku: json['barcode'] == null || json['barcode'].toString().isEmpty
           ? null
           : json['barcode'].toString(),
       stock: stockVal,
@@ -69,7 +73,7 @@ class ProductModel {
         description: description,
         price: price,
         cost: cost,
-        sku: sku,
+        wholesalePrice: wholesalePrice,
         stock: stock,
         minStock: minStock,
         taxRate: taxRate,
