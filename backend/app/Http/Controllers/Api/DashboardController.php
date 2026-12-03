@@ -17,9 +17,13 @@ use Illuminate\Support\Facades\DB;
 class DashboardController extends Controller
 {
     /**
-     * Realized margin: Σ qty × (unit_sell − product cost_price) for sales in range.
+     * Realized margin from each sold line:
+     * qty × (unit_sell − buying). Buying prefers sale_items.unit_cost snapshot.
+     * Lines are split jumla/rejareja via sale_type, else inferred from product prices.
+     *
+     * @return array{total: float, jumla: float, rejareja: float, jumla_sales: float, rejareja_sales: float}
      */
-    private function realizedProfit(int $shopId, Carbon $from, ?Carbon $to = null, ?int $cashierId = null): float
+    private function realizedProfitBreakdown(int $shopId, Carbon $from, ?Carbon $to = null, ?int $cashierId = null): array
     {
         $q = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
@@ -34,11 +38,83 @@ class DashboardController extends Controller
             $q->where('sales.cashier_id', $cashierId);
         }
 
-        $profit = $q->selectRaw(
-            'COALESCE(SUM(sale_items.quantity * (sale_items.unit_price - COALESCE(products.cost_price, 0))), 0) as profit'
-        )->value('profit');
+        $rows = $q->get([
+            'sale_items.quantity',
+            'sale_items.unit_price',
+            'sale_items.sale_type',
+            'sale_items.unit_cost',
+            'products.cost_price',
+            'products.wholesale_price',
+            'products.price',
+        ]);
 
-        return round((float) $profit, 2);
+        $jumlaProfit = 0.0;
+        $rejarejaProfit = 0.0;
+        $jumlaSales = 0.0;
+        $rejarejaSales = 0.0;
+
+        foreach ($rows as $row) {
+            $qty = (float) ($row->quantity ?? 0);
+            $unit = (float) ($row->unit_price ?? 0);
+            $buy = $row->unit_cost !== null
+                ? (float) $row->unit_cost
+                : (float) ($row->cost_price ?? 0);
+            $lineSales = $qty * $unit;
+            $lineProfit = $qty * ($unit - $buy);
+            $kind = $this->classifySaleKind(
+                $row->sale_type ?? null,
+                $unit,
+                (float) ($row->wholesale_price ?? 0),
+                (float) ($row->price ?? 0),
+            );
+            if ($kind === 'jumla') {
+                $jumlaProfit += $lineProfit;
+                $jumlaSales += $lineSales;
+            } else {
+                $rejarejaProfit += $lineProfit;
+                $rejarejaSales += $lineSales;
+            }
+        }
+
+        return [
+            'total' => round($jumlaProfit + $rejarejaProfit, 2),
+            'jumla' => round($jumlaProfit, 2),
+            'rejareja' => round($rejarejaProfit, 2),
+            'jumla_sales' => round($jumlaSales, 2),
+            'rejareja_sales' => round($rejarejaSales, 2),
+        ];
+    }
+
+    private function classifySaleKind(?string $saleType, float $unitPrice, float $jumla, float $rejareja): string
+    {
+        $type = strtolower(trim((string) $saleType));
+        if (in_array($type, ['wholesale', 'jumla'], true)) {
+            return 'jumla';
+        }
+        if (in_array($type, ['retail', 'rejareja'], true)) {
+            return 'rejareja';
+        }
+        if ($jumla <= 0 && $rejareja <= 0) {
+            return 'rejareja';
+        }
+        if ($jumla <= 0) {
+            return 'rejareja';
+        }
+        if ($rejareja <= 0) {
+            return 'jumla';
+        }
+        $dJumla = abs($unitPrice - $jumla);
+        $dRetail = abs($unitPrice - $rejareja);
+        if ($dJumla <= $dRetail) {
+            return 'jumla';
+        }
+
+        return 'rejareja';
+    }
+
+    private function realizedProfit(int $shopId, Carbon $from, ?Carbon $to = null, ?int $cashierId = null): float
+    {
+        return $this->realizedProfitBreakdown($shopId, $from, $to, $cashierId)['total'];
     }
 
     public function index(Request $request)
@@ -125,9 +201,9 @@ class DashboardController extends Controller
             $paymentSplit[$method] = round(($paymentSplit[$method] ?? 0) + (float) $sale->total, 2);
         }
 
-        $todayProfit = $this->realizedProfit($shopId, $today->copy()->startOfDay());
-        $weekProfit = $this->realizedProfit($shopId, $today->copy()->startOfWeek());
-        $monthProfit = $this->realizedProfit($shopId, $today->copy()->startOfMonth());
+        $todayProfit = $this->realizedProfitBreakdown($shopId, $today->copy()->startOfDay());
+        $weekProfit = $this->realizedProfitBreakdown($shopId, $today->copy()->startOfWeek());
+        $monthProfit = $this->realizedProfitBreakdown($shopId, $today->copy()->startOfMonth());
 
         $purchaseAgg = Purchase::forShop($shopId)
             ->where('status', '!=', 'cancelled')
@@ -207,11 +283,19 @@ class DashboardController extends Controller
                 'sales_today' => [
                     'count' => $todaySales->count(),
                     'total' => round((float) $todaySales->sum('total'), 2),
-                    'profit' => $todayProfit,
+                    'profit' => $todayProfit['total'],
+                    'profit_jumla' => $todayProfit['jumla'],
+                    'profit_rejareja' => $todayProfit['rejareja'],
+                    'sales_jumla' => $todayProfit['jumla_sales'],
+                    'sales_rejareja' => $todayProfit['rejareja_sales'],
                     'payment_split' => $paymentSplit,
                 ],
-                'week_profit' => $weekProfit,
-                'month_profit' => $monthProfit,
+                'week_profit' => $weekProfit['total'],
+                'week_profit_jumla' => $weekProfit['jumla'],
+                'week_profit_rejareja' => $weekProfit['rejareja'],
+                'month_profit' => $monthProfit['total'],
+                'month_profit_jumla' => $monthProfit['jumla'],
+                'month_profit_rejareja' => $monthProfit['rejareja'],
                 'suppliers' => $suppliers,
                 'supplier_debts' => $supplierDebts,
                 'sales_debts' => $salesDebts,
