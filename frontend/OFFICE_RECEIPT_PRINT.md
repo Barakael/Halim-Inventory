@@ -68,3 +68,7 @@ Put HTTPS/WSS in front of that port (Nginx, Caddy, or a host panel).
 - Browser console shows `browser subscribed private-shop.{id}.receipts`.
 - After a cashier sale: receipt print runs on the office PC.
 - Opening the admin dashboard prints any still-queued receipts.
+
+## Queue retention
+
+Queued receipt print jobs older than **one hour** are purged automatically. After a long printer outage, only recent receipts remain so printing can resume without replaying the full backlog.
