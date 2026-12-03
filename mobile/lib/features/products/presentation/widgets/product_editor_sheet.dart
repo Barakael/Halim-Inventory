@@ -65,6 +65,7 @@ class _ProductEditorSheetState extends State<ProductEditorSheet> {
   late final TextEditingController _barcodeCtrl;
   late final TextEditingController _priceCtrl;
   late final TextEditingController _wholesalePriceCtrl;
+  late final TextEditingController _costPriceCtrl;
   late final TextEditingController _stockCtrl;
   late final TextEditingController _categoryCtrl;
   late final TextEditingController _thresholdCtrl;
@@ -88,6 +89,9 @@ class _ProductEditorSheetState extends State<ProductEditorSheet> {
     _barcodeCtrl = TextEditingController(text: '${p?.barcode ?? ''}');
     _priceCtrl = TextEditingController(text: p?.price == null ? '' : '${p.price}');
     _wholesalePriceCtrl = TextEditingController(
+      text: p?.wholesalePrice == null ? '' : '${p.wholesalePrice}',
+    );
+    _costPriceCtrl = TextEditingController(
       text: p?.cost == null ? '' : '${p.cost}',
     );
     _stockCtrl = TextEditingController(text: p?.stock == null ? '10' : '${p.stock}');
@@ -109,6 +113,7 @@ class _ProductEditorSheetState extends State<ProductEditorSheet> {
     _barcodeCtrl.dispose();
     _priceCtrl.dispose();
     _wholesalePriceCtrl.dispose();
+    _costPriceCtrl.dispose();
     _stockCtrl.dispose();
     _categoryCtrl.dispose();
     _thresholdCtrl.dispose();
@@ -126,13 +131,15 @@ class _ProductEditorSheetState extends State<ProductEditorSheet> {
     final retailPrice = double.tryParse(_priceCtrl.text.trim()) ?? 0.0;
     final wholesalePrice =
         double.tryParse(_wholesalePriceCtrl.text.trim()) ?? 0.0;
+    final buyingPrice = double.tryParse(_costPriceCtrl.text.trim()) ?? 0.0;
     final data = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
       // Backend accepts null for products without a barcode.
       'barcode': barcode.isEmpty ? null : barcode,
       'price': retailPrice,
-      'cost_price': wholesalePrice,
-      'cost': wholesalePrice,
+      'wholesale_price': wholesalePrice,
+      'cost_price': buyingPrice,
+      'cost': buyingPrice,
       'stock': int.tryParse(_stockCtrl.text.trim()) ?? 0,
       'category': category,
       'lowStockThreshold': threshold,
@@ -453,8 +460,25 @@ class _ProductEditorSheetState extends State<ProductEditorSheet> {
                         _buildCategoryField(t),
                         const SizedBox(height: 14),
                         _labeledField(
-                          label: t.retailPriceTzs,
-                          controller: _priceCtrl,
+                          label: t.buyingPriceTzs,
+                          controller: _costPriceCtrl,
+                          hint: '0',
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          validator: (v) {
+                            if ((v ?? '').trim().isEmpty) return null;
+                            final n = double.tryParse(v ?? '');
+                            if (n == null || n < 0) {
+                              return t.enterValidPrice;
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        _labeledField(
+                          label: t.wholesalePriceTzs,
+                          controller: _wholesalePriceCtrl,
                           hint: '0',
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
@@ -469,8 +493,8 @@ class _ProductEditorSheetState extends State<ProductEditorSheet> {
                         ),
                         const SizedBox(height: 14),
                         _labeledField(
-                          label: t.wholesalePriceTzs,
-                          controller: _wholesalePriceCtrl,
+                          label: t.retailPriceTzs,
+                          controller: _priceCtrl,
                           hint: '0',
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
