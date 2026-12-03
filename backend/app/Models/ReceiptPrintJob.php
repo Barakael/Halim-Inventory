@@ -41,6 +41,22 @@ class ReceiptPrintJob extends Model
         return $query->where('shop_id', $shopId);
     }
 
+    /**
+     * Drop receipt print-queue rows older than the retention window.
+     * Default keeps only the last hour so a stalled printer does not replay
+     * a multi-week backlog when printing resumes.
+     */
+    public static function purgeOlderThanHours(int $hours = 1, ?int $shopId = null): int
+    {
+        $hours = max(1, $hours);
+        $query = static::query()->where('created_at', '<', now()->subHours($hours));
+        if ($shopId !== null) {
+            $query->where('shop_id', $shopId);
+        }
+
+        return (int) $query->delete();
+    }
+
     public function toApiArray(bool $canPrint = false): array
     {
         return [
