@@ -74,6 +74,10 @@ class SaleController extends Controller
             'items.*.product_id' => 'required',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.price' => 'nullable|numeric|min:0',
+            'items.*.sale_type' => 'nullable|string|in:retail,wholesale,rejareja,jumla',
+            'items.*.saleType' => 'nullable|string|in:retail,wholesale,rejareja,jumla',
+            'sale_type' => 'nullable|string|in:retail,wholesale,rejareja,jumla',
+            'saleType' => 'nullable|string|in:retail,wholesale,rejareja,jumla',
             'subtotal' => 'nullable|numeric|min:0',
             'tax' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
@@ -155,13 +159,32 @@ class SaleController extends Controller
                         abort(422, "Insufficient stock for {$product->name}. Available: {$product->stock}");
                     }
 
-                    $unitPrice = isset($item['price'])
-                        ? (float) $item['price']
-                        : (float) $product->price;
+                    $saleType = $this->normalizeSaleType(
+                        $item['sale_type'] ?? $item['saleType'] ?? $data['sale_type'] ?? $data['saleType'] ?? null
+                    );
+                    if ($saleType === null && isset($item['price'])) {
+                        $saleType = $this->inferSaleTypeFromPrice(
+                            (float) $item['price'],
+                            (float) $product->wholesale_price,
+                            (float) $product->price
+                        );
+                    }
+                    if ($saleType === null) {
+                        $saleType = 'retail';
+                    }
+
+                    if (isset($item['price'])) {
+                        $unitPrice = (float) $item['price'];
+                    } elseif ($saleType === 'wholesale') {
+                        $unitPrice = (float) $product->wholesale_price;
+                    } else {
+                        $unitPrice = (float) $product->price;
+                    }
                     $lineTotal = $unitPrice * $qty;
                     $computedSubtotal += $lineTotal;
+                    $unitCost = (float) $product->cost_price;
 
-                    $lineRows[] = compact('product', 'qty', 'unitPrice', 'lineTotal');
+                    $lineRows[] = compact('product', 'qty', 'unitPrice', 'lineTotal', 'saleType', 'unitCost');
                 }
 
                 $subtotal = isset($data['subtotal']) ? (float) $data['subtotal'] : $computedSubtotal;
@@ -258,6 +281,8 @@ class SaleController extends Controller
                         'quantity' => $row['qty'],
                         'unit_price' => $row['unitPrice'],
                         'line_total' => $row['lineTotal'],
+                        'sale_type' => $row['saleType'],
+                        'unit_cost' => $row['unitCost'],
                     ]);
 
                     $product->decrement('stock', $row['qty']);
@@ -327,5 +352,40 @@ class SaleController extends Controller
         }
 
         return response()->json($sale->toApiArray(), 201);
+    }
+
+    private function normalizeSaleType(mixed $raw): ?string
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $v = strtolower(trim((string) $raw));
+
+        return match ($v) {
+            'wholesale', 'jumla' => 'wholesale',
+            'retail', 'rejareja' => 'retail',
+            default => null,
+        };
+    }
+
+    private function inferSaleTypeFromPrice(float $unitPrice, float $jumla, float $rejareja): string
+    {
+        if ($jumla <= 0 && $rejareja <= 0) {
+            return 'retail';
+        }
+        if ($jumla <= 0) {
+            return 'retail';
+        }
+        if ($rejareja <= 0) {
+            return 'wholesale';
+        }
+        $dJumla = abs($unitPrice - $jumla);
+        $dRetail = abs($unitPrice - $rejareja);
+        if ($dJumla === $dRetail) {
+            // Prefer jumla when prices collide and unit matches jumla exactly.
+            return $dJumla < 0.009 ? 'wholesale' : 'retail';
+        }
+
+        return $dJumla < $dRetail ? 'wholesale' : 'retail';
     }
 }
