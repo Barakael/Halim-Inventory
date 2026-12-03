@@ -6,6 +6,7 @@ class ProductEntity extends Equatable {
   final String? description;
   final double price;
   final double? cost;
+  final double? wholesalePrice;
   final String? sku;
   final int stock;
   final int? minStock;
