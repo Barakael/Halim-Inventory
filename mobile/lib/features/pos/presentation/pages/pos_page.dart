@@ -431,7 +431,7 @@ class _POSPageState extends State<POSPage> with TickerProviderStateMixin {
 
   double _unitPriceFor(ProductEntity product, SaleType saleType) =>
       saleType == SaleType.wholesale
-          ? (product.cost ?? 0)
+          ? (product.wholesalePrice ?? 0)
           : product.price;
 
   void _prefetchShopProfile() {
@@ -671,6 +671,9 @@ class _POSPageState extends State<POSPage> with TickerProviderStateMixin {
                 'product_id': i.product.id,
                 'quantity': i.quantity,
                 'price': i.unitPrice,
+                'sale_type': i.saleType == SaleType.wholesale
+                    ? 'wholesale'
+                    : 'retail',
               })
           .toList(),
       'subtotal': _subtotal,
@@ -1370,7 +1373,7 @@ class _ProductListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.t;
     final outOfStock = product.stock == 0;
-    final jumlaPrice = product.cost ?? 0;
+    final jumlaPrice = product.wholesalePrice ?? 0;
     return GestureDetector(
       onLongPress: onLongPress,
       behavior: HitTestBehavior.opaque,
