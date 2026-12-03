@@ -1459,7 +1459,8 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             name: b.name,
             description: b.description,
             price: b.retailPrice ?? b.price,
-            cost_price: b.wholesalePrice ?? b.costPrice ?? b.cost_price,
+            buying_price: b.costPrice ?? b.buyingPrice ?? b.buying_price ?? 0,
+            wholesale_price: b.wholesalePrice ?? b.wholesale_price ?? 0,
             barcode: b.barcode,
             sku: b.sku,
             unit: b.unit,
@@ -1484,7 +1485,8 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             name: b.name,
             description: b.description,
             price: b.retailPrice ?? b.price,
-            cost_price: b.wholesalePrice ?? b.costPrice ?? b.cost_price,
+            buying_price: b.costPrice ?? b.buyingPrice ?? b.buying_price,
+            wholesale_price: b.wholesalePrice ?? b.wholesale_price,
             barcode: b.barcode,
             sku: b.sku,
             unit: b.unit,
@@ -1520,10 +1522,12 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
 
     app.post('/api/sales', isAuthenticated, hasRole('admin', 'cashier', 'reception'), async (req, res) => {
         const b = req.body || {};
+        const saleType = b.saleType || b.sale_type || null;
         const items = (b.items || []).map((it) => ({
             product_id: it.productId ?? it.product_id,
             quantity: it.quantity,
             price: it.price,
+            sale_type: it.saleType || it.sale_type || saleType,
         }));
         const isCredit = !!(b.isCredit || b.is_credit);
         const paymentMethod = isCredit
@@ -1531,6 +1535,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             : (b.paymentMethod || b.payment_method || 'cash');
         const body = {
             items,
+            sale_type: saleType,
             payment_method: paymentMethod,
             discount: b.discount || 0,
             subtotal: b.subtotal,
