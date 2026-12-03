@@ -541,6 +541,8 @@ class AppStrings {
       _t('Bei Rejareja (TZS) *', 'Bei Rejareja (TZS) *');
   String get wholesalePriceTzs =>
       _t('Bei Jumla (TZS) *', 'Bei Jumla (TZS) *');
+  String get buyingPriceTzs =>
+      _t('Bei ya kununua (TZS)', 'Bei ya kununua (TZS)');
   String get enterValidPrice =>
       _t('Enter a valid price', 'Weka bei sahihi');
   String get stockQuantity =>
