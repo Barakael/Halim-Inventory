@@ -1865,6 +1865,32 @@ body.superadmin-shell .main-content {
 body.superadmin-shell #superAdminDashboard {
     min-height: calc(100vh - 80px);
 }
+body.superadmin-shell #superAdminDashboard .kpi-card .kpi-value {
+    font-size: clamp(1rem, 3.6vw, 1.45rem);
+}
+body.superadmin-shell #superAdminDashboard .kpi-card {
+    min-height: 100%;
+}
+body.superadmin-shell #superAdminDashboard .table-sm td,
+body.superadmin-shell #superAdminDashboard .table-sm th {
+    padding: 0.4rem 0.55rem;
+    vertical-align: middle;
+}
+@media (max-width: 575.98px) {
+    body.superadmin-shell .main-content {
+        margin-left: 0;
+    }
+    body.superadmin-shell #superAdminDashboard .kpi-card {
+        padding: 12px 10px;
+    }
+    body.superadmin-shell #superAdminDashboard .kpi-card .kpi-sub {
+        font-size: 0.68rem;
+        margin-top: 4px;
+    }
+    body.superadmin-shell #superAdminDashboard .data-card-header {
+        padding: 10px 12px;
+    }
+}
 @media (display-mode: standalone) {
     body.superadmin-shell .top-navbar .btn-menu-toggle {
         display: none;
