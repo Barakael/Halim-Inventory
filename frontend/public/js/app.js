@@ -1252,14 +1252,16 @@ function renderProductsTable(page = productsCurrentPage) {
     const pageItems = products.slice(start, start + PRODUCTS_PAGE_LIMIT);
 
     if (pageItems.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">Hakuna matokeo yaliyopatikana</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted">Hakuna matokeo yaliyopatikana</td></tr>';
         renderPagination('productsPagination', 1, 1, renderProductsTable);
         return;
     }
 
     tbody.innerHTML = pageItems.map(p => {
-        const buy = Number(p.costPrice ?? p.wholesalePrice ?? 0) || 0;
+        const buy = Number(p.costPrice ?? 0) || 0;
+        const jumla = Number(p.wholesalePrice ?? 0) || 0;
         const sell = Number(p.retailPrice ?? p.price ?? 0) || 0;
+        const jumlaMargin = jumla - buy;
         const margin = sell - buy;
         return `
         <tr>
@@ -1267,7 +1269,9 @@ function renderProductsTable(page = productsCurrentPage) {
             <td>${p.name}</td>
             <td>${p.categoryName}</td>
             <td>${formatCurrency(buy)}</td>
+            <td>${formatCurrency(jumla)}</td>
             <td>${formatCurrency(sell)}</td>
+            <td class="${jumlaMargin < 0 ? 'text-danger' : 'text-success'}">${formatCurrency(jumlaMargin)}</td>
             <td class="${margin < 0 ? 'text-danger' : 'text-success'}">${formatCurrency(margin)}</td>
             <td>${p.unit}</td>
             <td>
@@ -1295,9 +1299,12 @@ function renderProductsTable(page = productsCurrentPage) {
 }
 
 function updateProductMarginPreview() {
-    const buy = parseFloat(document.getElementById('productWholesalePrice')?.value || '0') || 0;
+    const buy = parseFloat(document.getElementById('productCostPrice')?.value || '0') || 0;
+    const jumla = parseFloat(document.getElementById('productWholesalePrice')?.value || '0') || 0;
     const sell = parseFloat(document.getElementById('productRetailPrice')?.value || '0') || 0;
+    const jumlaEl = document.getElementById('productJumlaMarginPreview');
     const el = document.getElementById('productMarginPreview');
+    if (jumlaEl) jumlaEl.value = formatCurrency(jumla - buy);
     if (el) el.value = formatCurrency(sell - buy);
 }
 
@@ -1353,7 +1360,7 @@ async function editProduct(id) {
     document.getElementById('productName').value = product.name;
     document.getElementById('productSku').value = product.sku;
     document.getElementById('productBarcode').value = product.barcode;
-    document.getElementById('productWholesalePrice').value = product.costPrice ?? product.wholesalePrice;
+    document.getElementById('productWholesalePrice').value = product.wholesalePrice ?? 0;
     document.getElementById('productRetailPrice').value = product.retailPrice;
     document.getElementById('productUnit').value = product.unit;
     document.getElementById('productMinStock').value = product.minStock;
