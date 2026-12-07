@@ -24,6 +24,38 @@ function withReceiptBase64(body, file) {
     return out;
 }
 
+const supplierPayRoles = ['admin', 'storekeeper', 'super_admin', 'owner'];
+
+function acceptReceipt(req, res, next) {
+    const ct = req.headers['content-type'] || '';
+    if (!ct.includes('multipart/form-data')) return next();
+    uploadPurchaseReceipt.single('receipt')(req, res, (err) => {
+        if (!err) return next();
+        const tooBig = err && err.code === 'LIMIT_FILE_SIZE';
+        return res.status(422).json({
+            success: false,
+            message: tooBig
+                ? 'Risiti ni kubwa sana. Tumia picha au PDF isiyozidi 10MB.'
+                : 'Risiti haikupokelewa. Tumia picha au PDF.',
+        });
+    });
+}
+
+/** Forward a payment plus the receipt file to Laravel as multipart. */
+function paymentForm(fields, file) {
+    const fd = new FormData();
+    Object.entries(fields).forEach(([key, value]) => {
+        if (value === undefined || value === null || value === '') return;
+        fd.append(key, String(value));
+    });
+    if (file && file.buffer && file.buffer.length) {
+        const type = file.mimetype || 'application/octet-stream';
+        const bytes = new Uint8Array(file.buffer.buffer, file.buffer.byteOffset, file.buffer.byteLength);
+        fd.append('receipt', new Blob([bytes], { type }), file.originalname || 'receipt.jpg');
+    }
+    return fd;
+}
+
 async function laravelFetch(path, { method = 'GET', token, body, headers = {}, formData } = {}) {
     const url = `${LARAVEL_URL}/api${path.startsWith('/') ? path : `/${path}`}`;
     const opts = {
@@ -1244,14 +1276,14 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.post(
         '/api/suppliers/payments',
         isAuthenticated,
-        hasRole('admin', 'storekeeper', 'super_admin'),
-        uploadPurchaseReceipt.single('receipt'),
+        hasRole(...supplierPayRoles),
+        acceptReceipt,
         async (req, res) => {
             const token = requireLaravelToken(req, res);
             if (!token) return;
             try {
                 const b = req.body || {};
-                const body = withReceiptBase64({
+                const formData = paymentForm({
                     supplier_id: b.supplier_id || b.supplierId,
                     amount: b.amount,
                     payment_method: b.payment_method || b.paymentMethod || 'cash',
@@ -1261,12 +1293,13 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                 const { status, json, ok } = await laravelFetch('/suppliers/payments', {
                     method: 'POST',
                     token,
-                    body,
+                    formData,
                 });
                 if (!ok) {
+                    const detail = json?.errors && Object.values(json.errors).flat().find(Boolean);
                     return res.status(status).json({
                         success: false,
-                        message: json?.message || 'Malipo yameshindikana',
+                        message: detail || json?.message || 'Malipo yameshindikana',
                         errors: json?.errors,
                     });
                 }
@@ -1375,14 +1408,14 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.post(
         '/api/purchases/:id/payments',
         isAuthenticated,
-        hasRole('admin', 'storekeeper'),
-        uploadPurchaseReceipt.single('receipt'),
+        hasRole(...supplierPayRoles),
+        acceptReceipt,
         async (req, res) => {
             const token = requireLaravelToken(req, res);
             if (!token) return;
             try {
                 const b = req.body || {};
-                const body = withReceiptBase64({
+                const formData = paymentForm({
                     amount: b.amount,
                     paid_at: b.paid_at || b.paidAt || null,
                     payment_method: b.payment_method || b.paymentMethod || 'cash',
@@ -1393,12 +1426,13 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
                 const { status, json, ok } = await laravelFetch(`/purchases/${req.params.id}/payments`, {
                     method: 'POST',
                     token,
-                    body,
+                    formData,
                 });
                 if (!ok) {
+                    const detail = json?.errors && Object.values(json.errors).flat().find(Boolean);
                     return res.status(status).json({
                         success: false,
-                        message: json?.message || 'Lipa imeshindikana',
+                        message: detail || json?.message || 'Lipa imeshindikana',
                         remaining: json?.remaining,
                         errors: json?.errors,
                     });
@@ -1651,14 +1685,8 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.post(
         '/api/purchases',
         isAuthenticated,
-        hasRole('admin', 'storekeeper'),
-        (req, res, next) => {
-            const ct = req.headers['content-type'] || '';
-            if (ct.includes('multipart/form-data')) {
-                return uploadPurchaseReceipt.single('receipt')(req, res, next);
-            }
-            return next();
-        },
+        hasRole(...supplierPayRoles),
+        acceptReceipt,
         async (req, res) => {
             const token = requireLaravelToken(req, res);
             if (!token) return;

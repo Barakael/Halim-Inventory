@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Purchase;
 use App\Models\PurchasePayment;
 use App\Models\Supplier;
+use App\Services\PurchasePaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Storage;
  */
 class SupplierPaymentAllocateController extends Controller
 {
+    public function __construct(private PurchasePaymentService $payments) {}
+
     public function store(Request $request)
     {
         $data = $request->validate([
@@ -24,6 +27,7 @@ class SupplierPaymentAllocateController extends Controller
             'payment_method' => 'nullable|string|max:50',
             'reference' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:500',
+            'receipt' => 'nullable|file|max:10240',
             'receipt_base64' => 'nullable|string',
             'receipt_filename' => 'nullable|string|max:255',
         ]);
@@ -37,16 +41,26 @@ class SupplierPaymentAllocateController extends Controller
             ->firstOrFail();
 
         $amountLeft = (float) $data['amount'];
-        $receiptPath = $this->storeReceipt($request, $data, $shopId);
+        $wantsReceipt = $request->hasFile('receipt') || ! empty($data['receipt_base64']);
 
-        $result = DB::transaction(function () use ($request, $data, $shopId, $supplier, &$amountLeft, $receiptPath) {
+        $result = DB::transaction(function () use ($request, $data, $shopId, $supplier, &$amountLeft, $wantsReceipt) {
             $purchases = Purchase::forShop($shopId)
                 ->where('supplier_id', $supplier->id)
-                ->whereIn('payment_status', ['unpaid', 'partial'])
+                ->where('status', '!=', 'cancelled')
+                ->whereRaw('COALESCE(subtotal, 0) - COALESCE(amount_paid, 0) > 0.009')
                 ->orderBy('purchased_at')
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
+
+            if ($purchases->isEmpty()) {
+                return null;
+            }
+
+            $receiptPath = $this->storeReceipt($request, $data, $shopId);
+            if ($wantsReceipt && ! $receiptPath) {
+                abort(422, 'Risiti haikuhifadhiwa. Tumia picha au PDF isiyozidi 10MB.');
+            }
 
             $applied = [];
             foreach ($purchases as $purchase) {
@@ -70,24 +84,18 @@ class SupplierPaymentAllocateController extends Controller
                     'paid_at' => now()->toDateString(),
                     'created_by' => $request->user()->id,
                 ]);
-                $purchase->amount_paid = (float) $purchase->amount_paid + $pay;
-                if ($purchase->amount_paid + 0.009 >= (float) $purchase->subtotal) {
-                    $purchase->payment_status = 'paid';
-                    $purchase->amount_paid = (float) $purchase->subtotal;
-                } else {
-                    $purchase->payment_status = 'partial';
-                }
-                $purchase->save();
+                $this->payments->recalculate($purchase);
                 $amountLeft -= $pay;
                 $applied[] = $payment->id;
             }
 
             if (empty($applied)) {
-                abort(422, 'Hakuna manunuzi yenye deni kwa msambazaji huyu.');
+                return null;
             }
 
             $openDebt = Purchase::forShop($shopId)
                 ->where('supplier_id', $supplier->id)
+                ->where('status', '!=', 'cancelled')
                 ->get()
                 ->sum(fn (Purchase $p) => max(0, (float) $p->subtotal - (float) $p->amount_paid));
 
@@ -97,6 +105,13 @@ class SupplierPaymentAllocateController extends Controller
                 'new_balance' => round($openDebt, 2),
             ];
         });
+
+        if ($result === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hakuna manunuzi yenye deni kwa msambazaji huyu.',
+            ], 422);
+        }
 
         return response()->json([
             'success' => true,

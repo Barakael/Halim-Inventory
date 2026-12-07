@@ -384,7 +384,7 @@ function applyRolePermissions() {
     if (dashboardMenuItem && (role === 'storekeeper' || role === 'reception')) {
         dashboardMenuItem.style.display = 'none';
     }
-
+    
     // Supervisor (msimamizi mashineni): mill sidebar pages only — no shop Wateja / shop Madeni
     if (role === 'supervisor') {
         document.body.classList.add('supervisor-shell');
@@ -946,22 +946,22 @@ function renderSuperAdminDashboard(data) {
                             <button type="button" class="btn btn-sm btn-outline-primary" onclick="navigateTo('credits', true)">Wateja</button>
                             <button type="button" class="btn btn-sm btn-outline-success" onclick="navigateTo('suppliers', true)">Wasambazaji</button>
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigateTo('mill-madeni', true)">Mashineni</button>
-                        </div>
                     </div>
+                </div>
                     <div class="p-2 p-md-3">
                         <div class="d-flex justify-content-between gap-2 mb-2 small">
                             <span class="text-truncate">Wateja</span>
                             <strong class="text-nowrap">${formatCurrency(data.sales_debt_total || 0)}</strong>
-                        </div>
+            </div>
                         <div class="d-flex justify-content-between gap-2 mb-2 small">
                             <span class="text-truncate">Wasambazaji</span>
                             <strong class="text-nowrap">${formatCurrency(data.supplier_debt_total || 0)}</strong>
-                        </div>
+        </div>
                         <div class="d-flex justify-content-between gap-2 small">
                             <span class="text-truncate">Mashineni</span>
                             <strong class="text-nowrap">${formatCurrency((mill.agent_debt_open || 0) + (mill.buyer_debt_open || 0))}</strong>
-                        </div>
-                    </div>
+            </div>
+        </div>
                 </div>
             </div>
         </div>
@@ -1806,17 +1806,17 @@ function renderSuppliersTable() {
             <td onclick="event.stopPropagation()">
                 <div class="d-flex flex-wrap gap-1 justify-content-end align-items-center">
                     ${hasDebt ? `<button type="button" class="btn btn-sm btn-success" title="Lipa deni" onclick="event.stopPropagation();showSupplierPaymentModal('${s.id}','${supplierNameEscaped}',${debtBalance})"><i class="bi bi-cash-coin me-1"></i>Lipa</button>` : ''}
-                    <div class="dropdown dropup">
-                        <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" data-bs-display="static" aria-expanded="false" title="Vitendo" onclick="event.stopPropagation()">
-                            <i class="bi bi-three-dots-vertical"></i>
-                        </button>
-                        <ul class="dropdown-menu dropdown-menu-end">
-                            <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();openSupplierStatement('${s.id}')"><i class="bi bi-bank me-2"></i>Taarifa</a></li>
-                            ${hasDebt ? `<li><a class="dropdown-item text-success" href="#" onclick="event.preventDefault();event.stopPropagation();showSupplierPaymentModal('${s.id}','${supplierNameEscaped}',${debtBalance})"><i class="bi bi-cash-coin me-2"></i>Lipa</a></li>` : ''}
-                            <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();editSupplier('${s.id}')"><i class="bi bi-pencil me-2"></i>Hariri</a></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();event.stopPropagation();deleteSupplier('${s.id}')"><i class="bi bi-trash me-2"></i>Futa</a></li>
-                        </ul>
+                <div class="dropdown dropup">
+                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" data-bs-display="static" aria-expanded="false" title="Vitendo" onclick="event.stopPropagation()">
+                        <i class="bi bi-three-dots-vertical"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();openSupplierStatement('${s.id}')"><i class="bi bi-bank me-2"></i>Taarifa</a></li>
+                        ${hasDebt ? `<li><a class="dropdown-item text-success" href="#" onclick="event.preventDefault();event.stopPropagation();showSupplierPaymentModal('${s.id}','${supplierNameEscaped}',${debtBalance})"><i class="bi bi-cash-coin me-2"></i>Lipa</a></li>` : ''}
+                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault();event.stopPropagation();editSupplier('${s.id}')"><i class="bi bi-pencil me-2"></i>Hariri</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();event.stopPropagation();deleteSupplier('${s.id}')"><i class="bi bi-trash me-2"></i>Futa</a></li>
+                    </ul>
                     </div>
                 </div>
             </td>
@@ -2404,7 +2404,7 @@ async function saveSupplierPayment() {
         }
         paymentMethod = otherMethod.toLowerCase().trim().replace(/\s+/g, '_');
     }
-
+    
     const fd = new FormData();
     fd.append('supplier_id', supplierId);
     fd.append('amount', String(amount));
@@ -2416,13 +2416,14 @@ async function saveSupplierPayment() {
 
     try {
         const res = await fetch('/api/suppliers/payments', {
-            method: 'POST',
+        method: 'POST',
             body: fd,
             credentials: 'same-origin',
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok || json.success === false) {
-            showToast(json.message || 'Hitilafu katika kuingiza malipo', 'danger');
+            const detail = json.errors && Object.values(json.errors).flat().filter(Boolean)[0];
+            showToast(detail || json.message || 'Hitilafu katika kuingiza malipo', 'danger');
             return;
         }
         const newBalance = json.data?.new_balance ?? json.data?.newBalance ?? 0;
@@ -2442,7 +2443,7 @@ async function saveSupplierPayment() {
                 currentSupplierStatementPreset || 'month'
             );
             await loadSuppliers();
-        } else {
+    } else {
             await loadSuppliers();
         }
     } catch (e) {
@@ -4843,7 +4844,7 @@ async function completeSale() {
             ? (product?.wholesalePrice ?? item.price)
             : (product?.retailPrice ?? product?.price ?? item.price);
         return {
-            productId: item.productId,
+        productId: item.productId,
             quantity: item.quantity,
             price,
             saleType,
@@ -5485,7 +5486,7 @@ function selectPurchaseProduct(productId, productName, currentStock, unit) {
         if (product && sellEl) {
             sellEl.value = String(product.retailPrice ?? product.price ?? '');
         }
-
+        
         // Focus back on the search input (optional - helps with UX)
         searchInput.focus();
     } catch (error) {
@@ -5677,9 +5678,10 @@ async function submitLipaPurchase() {
             body: fd,
             credentials: 'same-origin',
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok || json.success === false) {
-            showToast(json.message || 'Lipa imeshindikana', 'danger');
+            const detail = json.errors && Object.values(json.errors).flat().filter(Boolean)[0];
+            showToast(detail || json.message || 'Lipa imeshindikana', 'danger');
             return;
         }
         showToast('Malipo yamehifadhiwa');
