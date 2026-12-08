@@ -1448,6 +1448,47 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         }
     );
 
+    app.put(
+        '/api/purchases/:id/payments/:paymentId',
+        isAuthenticated,
+        hasRole(...supplierPayRoles),
+        acceptReceipt,
+        async (req, res) => {
+            const token = requireLaravelToken(req, res);
+            if (!token) return;
+            try {
+                const b = req.body || {};
+                const formData = paymentForm({
+                    amount: b.amount,
+                    paid_at: b.paid_at || b.paidAt || null,
+                    payment_method: b.payment_method || b.paymentMethod || 'cash',
+                    reference: b.reference != null ? b.reference : null,
+                    notes: b.notes != null ? b.notes : null,
+                }, req.file);
+                const { status, json, ok } = await laravelFetch(
+                    `/purchases/${req.params.id}/payments/${req.params.paymentId}`,
+                    { method: 'POST', token, formData }
+                );
+                if (!ok) {
+                    const detail = json?.errors && Object.values(json.errors).flat().find(Boolean);
+                    return res.status(status).json({
+                        success: false,
+                        message: detail || json?.message || 'Hariri imeshindikana',
+                        errors: json?.errors,
+                    });
+                }
+                return res.json({
+                    success: true,
+                    data: adaptPurchasePayment(json?.data || json),
+                    purchase: json?.purchase ? adaptPurchase(json.purchase) : null,
+                    message: json?.message || 'Malipo yamehaririwa',
+                });
+            } catch (err) {
+                return res.status(502).json({ success: false, message: err.message });
+            }
+        }
+    );
+
     // Watumiaji list — auth only here; Laravel StaffController enforces shop scope.
     app.get('/api/users', isAuthenticated, (req, res) =>
         proxyJson(req, res, { path: '/staff', adapt: adaptStaff }));

@@ -2283,6 +2283,56 @@
         </div>
     </div>
 
+    <div class="modal fade" id="editPurchasePaymentModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Hariri malipo ya msambazaji</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editPurchasePaymentPurchaseId">
+                    <input type="hidden" id="editPurchasePaymentId">
+                    <div class="mb-3">
+                        <label class="form-label">Kiasi (TZS) *</label>
+                        <input type="number" class="form-control" id="editPurchasePaymentAmount" min="0.01" step="1">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Njia ya Malipo</label>
+                        <select class="form-select" id="editPurchasePaymentMethod">
+                            <option value="cash">Cash</option>
+                            <option value="bank">Bank Transfer</option>
+                            <option value="mpesa">M-Pesa</option>
+                            <option value="airtel">Airtel Money</option>
+                            <option value="tigo">Tigo Pesa</option>
+                            <option value="halopesa">Halo Pesa</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Reference</label>
+                        <input type="text" class="form-control" id="editPurchasePaymentReference">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Tarehe</label>
+                        <input type="date" class="form-control" id="editPurchasePaymentPaidAt">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Maelezo</label>
+                        <textarea class="form-control" id="editPurchasePaymentNotes" rows="2"></textarea>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Badilisha risiti (hiari)</label>
+                        <input type="file" class="form-control" id="editPurchasePaymentReceipt" accept="image/*,application/pdf">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Ghairi</button>
+                    <button type="button" class="btn btn-primary" onclick="submitEditPurchasePayment()">Hifadhi</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Verify Order Modal (Cashier) -->
     <div class="modal fade" id="verifyOrderModal" tabindex="-1">
         <div class="modal-dialog modal-lg">

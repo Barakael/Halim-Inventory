@@ -96,6 +96,8 @@ Route::middleware(['auth:sanctum', EnsureShopActive::class])->group(function () 
     Route::post('/purchases/{id}/cancel', [PurchaseController::class, 'cancel']);
     Route::get('/purchases/{id}/payments', [PurchasePaymentController::class, 'index']);
     Route::post('/purchases/{id}/payments', [PurchasePaymentController::class, 'store']);
+    // POST accepted for multipart receipt replace (PHP often skips multipart on PUT)
+    Route::match(['put', 'post'], '/purchases/{id}/payments/{paymentId}', [PurchasePaymentController::class, 'update']);
 
     Route::get('/cashflow/summary', [CashflowController::class, 'summary']);
 

@@ -5692,9 +5692,13 @@ async function submitLipaPurchase() {
     }
 }
 
+let currentPurchasePaymentsCache = [];
+let currentPurchaseReceiptsPurchaseId = null;
+
 async function openPurchaseReceipts(purchaseId) {
     const body = document.getElementById('purchaseReceiptsBody');
     body.innerHTML = '<p class="text-muted">Inapakia...</p>';
+    currentPurchaseReceiptsPurchaseId = purchaseId;
     new bootstrap.Modal(document.getElementById('purchaseReceiptsModal')).show();
 
     const result = await api(`/api/purchases/${purchaseId}/payments`);
@@ -5703,11 +5707,13 @@ async function openPurchaseReceipts(purchaseId) {
         return;
     }
     const payments = result.data || [];
+    currentPurchasePaymentsCache = payments;
     if (!payments.length) {
         body.innerHTML = '<p class="text-muted mb-0">Bado hakuna malipo yaliyorekodiwa</p>';
         return;
     }
 
+    const canEdit = currentUser && ['admin', 'storekeeper', 'super_admin', 'owner'].includes(currentUser.role);
     body.innerHTML = payments.map((pay) => {
         const receipt = pay.receiptUrl || pay.receipt_url;
         const isPdf = receipt && String(receipt).toLowerCase().includes('.pdf');
@@ -5716,19 +5722,100 @@ async function openPurchaseReceipts(purchaseId) {
                 ? `<a href="${escapeHtml(receipt)}" target="_blank" class="btn btn-sm btn-outline-secondary mt-2"><i class="bi bi-file-earmark-pdf"></i> Fungua PDF</a>`
                 : `<div class="mt-2"><a href="${escapeHtml(receipt)}" target="_blank"><img src="${escapeHtml(receipt)}" alt="Risiti" style="max-width:100%;max-height:220px;border:1px solid #ddd;border-radius:4px;"></a></div>`)
             : '<div class="small text-muted mt-1">Hakuna faili la risiti</div>';
+        const paidAt = pay.paidAt || pay.paid_at || pay.createdAt;
         return `
             <div class="border rounded p-3 mb-3">
-                <div class="d-flex justify-content-between">
+                <div class="d-flex justify-content-between align-items-start gap-2">
                     <div>
                         <div class="fw-semibold">${formatCurrency(pay.amount)}</div>
-                        <div class="small text-muted">${formatDateTime(pay.paidAt || pay.createdAt)} · ${escapeHtml(pay.paymentMethod || '—')}</div>
+                        <div class="small text-muted">${formatDateTime(paidAt)} · ${escapeHtml(pay.paymentMethod || pay.payment_method || '—')}</div>
+                        ${pay.reference ? `<div class="small">Ref: ${escapeHtml(pay.reference)}</div>` : ''}
+                        ${pay.notes ? `<div class="small mt-1">${escapeHtml(pay.notes)}</div>` : ''}
                     </div>
+                    ${canEdit ? `<button class="btn btn-sm btn-outline-primary" onclick="openEditPurchasePayment('${purchaseId}', '${pay.id}')" title="Hariri"><i class="bi bi-pencil"></i></button>` : ''}
                 </div>
-                ${pay.notes ? `<div class="small mt-1">${escapeHtml(pay.notes)}</div>` : ''}
                 ${media}
             </div>
         `;
     }).join('');
+}
+
+async function openEditPurchasePaymentFromStatement(purchaseId, paymentId) {
+    const result = await api(`/api/purchases/${purchaseId}/payments`);
+    if (!result.success) {
+        showToast(result.message || 'Imeshindikana kupata malipo', 'danger');
+        return;
+    }
+    currentPurchasePaymentsCache = result.data || [];
+    currentPurchaseReceiptsPurchaseId = purchaseId;
+    openEditPurchasePayment(purchaseId, paymentId);
+}
+
+function openEditPurchasePayment(purchaseId, paymentId) {
+    const payment = currentPurchasePaymentsCache.find((p) => String(p.id) === String(paymentId));
+    if (!payment) {
+        showToast('Malipo hayapatikani', 'danger');
+        return;
+    }
+    document.getElementById('editPurchasePaymentPurchaseId').value = purchaseId;
+    document.getElementById('editPurchasePaymentId').value = payment.id;
+    document.getElementById('editPurchasePaymentAmount').value = payment.amount ?? '';
+    document.getElementById('editPurchasePaymentMethod').value = payment.paymentMethod || payment.payment_method || 'cash';
+    document.getElementById('editPurchasePaymentReference').value = payment.reference || '';
+    document.getElementById('editPurchasePaymentNotes').value = payment.notes || '';
+    const paidAt = payment.paidAt || payment.paid_at;
+    document.getElementById('editPurchasePaymentPaidAt').value = paidAt
+        ? String(paidAt).slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
+    document.getElementById('editPurchasePaymentReceipt').value = '';
+    new bootstrap.Modal(document.getElementById('editPurchasePaymentModal')).show();
+}
+
+async function submitEditPurchasePayment() {
+    const purchaseId = document.getElementById('editPurchasePaymentPurchaseId').value;
+    const paymentId = document.getElementById('editPurchasePaymentId').value;
+    const amount = parseFloat(document.getElementById('editPurchasePaymentAmount').value || '0');
+    if (!purchaseId || !paymentId || !(amount > 0)) {
+        showToast('Weka kiasi sahihi', 'danger');
+        return;
+    }
+
+    const fd = new FormData();
+    fd.append('amount', String(amount));
+    fd.append('payment_method', document.getElementById('editPurchasePaymentMethod').value || 'cash');
+    const reference = document.getElementById('editPurchasePaymentReference').value.trim();
+    fd.append('reference', reference);
+    const notes = document.getElementById('editPurchasePaymentNotes').value.trim();
+    fd.append('notes', notes);
+    const paidAt = document.getElementById('editPurchasePaymentPaidAt').value;
+    if (paidAt) fd.append('paid_at', paidAt);
+    const file = document.getElementById('editPurchasePaymentReceipt').files?.[0];
+    if (file) fd.append('receipt', file);
+
+    const result = await api(`/api/purchases/${purchaseId}/payments/${paymentId}`, {
+        method: 'PUT',
+        body: fd,
+    });
+
+    if (result.success) {
+        showToast(result.message || 'Malipo yamehaririwa');
+        bootstrap.Modal.getInstance(document.getElementById('editPurchasePaymentModal'))?.hide();
+        await openPurchaseReceipts(purchaseId);
+        await loadPurchases();
+        if (document.getElementById('page-supplier-statement')?.classList.contains('active')
+            && currentSupplierStatementId) {
+            await loadSupplierStatement(
+                currentSupplierStatementId,
+                currentSupplierStatementPreset || 'month'
+            );
+        }
+        if (document.getElementById('page-dashboard')?.classList.contains('active')
+            && currentUser?.role === 'super_admin') {
+            await loadSuperAdminDashboard();
+        }
+    } else {
+        showToast(result.message || 'Hariri imeshindikana', 'danger');
+    }
 }
 
 function openSupplierStatement(supplierId) {
@@ -5800,9 +5887,12 @@ async function loadSupplierStatement(supplierId, preset = 'month', from, to) {
                 <td class="text-end">${malipo > 0 ? formatCurrency(malipo) : '—'}</td>
                 <td class="text-end">${jumla > 0 ? formatCurrency(jumla) : '—'}</td>
                 <td class="text-end fw-semibold">${formatCurrency(row.deni ?? row.balance)}</td>
-                <td>
+                <td class="text-nowrap">
                     ${row.receipt_url
                         ? `<a class="btn btn-sm btn-outline-secondary" href="${escapeHtml(row.receipt_url)}" target="_blank" title="Risiti"><i class="bi bi-receipt"></i></a>`
+                        : ''}
+                    ${row.payment_id && row.purchase_id
+                        ? `<button type="button" class="btn btn-sm btn-outline-primary" title="Hariri malipo" onclick="openEditPurchasePaymentFromStatement('${row.purchase_id}','${row.payment_id}')"><i class="bi bi-pencil"></i></button>`
                         : ''}
                 </td>
             </tr>`;
