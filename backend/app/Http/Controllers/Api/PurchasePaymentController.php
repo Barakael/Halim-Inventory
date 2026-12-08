@@ -181,6 +181,39 @@ class PurchasePaymentController extends Controller
         ]);
     }
 
+    public function destroy(Request $request, string $id, string $paymentId)
+    {
+        $purchase = Purchase::forShop($request->user()->shop_id)
+            ->with(['items', 'supplier'])
+            ->where('id', $id)
+            ->firstOrFail();
+
+        if ($purchase->status === 'cancelled') {
+            return response()->json(['message' => 'Cancelled purchases cannot be edited.'], 422);
+        }
+
+        $payment = PurchasePayment::forShop($request->user()->shop_id)
+            ->where('purchase_id', $purchase->id)
+            ->where('id', $paymentId)
+            ->firstOrFail();
+
+        $purchase = DB::transaction(function () use ($purchase, $payment) {
+            $receiptPath = $payment->receipt_path;
+            $payment->delete();
+            if ($receiptPath) {
+                Storage::disk('public')->delete($receiptPath);
+            }
+
+            return $this->payments->recalculate($purchase);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Malipo yamefutwa',
+            'purchase' => $purchase->load(['items', 'supplier', 'creator', 'payments'])->toApiArray(),
+        ]);
+    }
+
     private function storeReceipt(Request $request, array $data, int $shopId): ?string
     {
         if ($request->hasFile('receipt')) {

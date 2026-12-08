@@ -1489,6 +1489,37 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         }
     );
 
+    app.delete(
+        '/api/purchases/:id/payments/:paymentId',
+        isAuthenticated,
+        hasRole(...supplierPayRoles),
+        async (req, res) => {
+            const token = requireLaravelToken(req, res);
+            if (!token) return;
+            try {
+                const { status, json, ok } = await laravelFetch(
+                    `/purchases/${req.params.id}/payments/${req.params.paymentId}`,
+                    { method: 'DELETE', token }
+                );
+                if (!ok) {
+                    const detail = json?.errors && Object.values(json.errors).flat().find(Boolean);
+                    return res.status(status).json({
+                        success: false,
+                        message: detail || json?.message || 'Kufuta kumeshindikana',
+                        errors: json?.errors,
+                    });
+                }
+                return res.json({
+                    success: true,
+                    purchase: json?.purchase ? adaptPurchase(json.purchase) : null,
+                    message: json?.message || 'Malipo yamefutwa',
+                });
+            } catch (err) {
+                return res.status(502).json({ success: false, message: err.message });
+            }
+        }
+    );
+
     // Watumiaji list — auth only here; Laravel StaffController enforces shop scope.
     app.get('/api/users', isAuthenticated, (req, res) =>
         proxyJson(req, res, { path: '/staff', adapt: adaptStaff }));

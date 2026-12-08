@@ -5732,7 +5732,11 @@ async function openPurchaseReceipts(purchaseId) {
                         ${pay.reference ? `<div class="small">Ref: ${escapeHtml(pay.reference)}</div>` : ''}
                         ${pay.notes ? `<div class="small mt-1">${escapeHtml(pay.notes)}</div>` : ''}
                     </div>
-                    ${canEdit ? `<button class="btn btn-sm btn-outline-primary" onclick="openEditPurchasePayment('${purchaseId}', '${pay.id}')" title="Hariri"><i class="bi bi-pencil"></i></button>` : ''}
+                    ${canEdit ? `
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-primary" onclick="openEditPurchasePayment('${purchaseId}', '${pay.id}')" title="Hariri"><i class="bi bi-pencil"></i></button>
+                        <button class="btn btn-outline-danger" onclick="deletePurchasePayment('${purchaseId}', '${pay.id}')" title="Futa"><i class="bi bi-trash"></i></button>
+                    </div>` : ''}
                 </div>
                 ${media}
             </div>
@@ -5800,21 +5804,46 @@ async function submitEditPurchasePayment() {
     if (result.success) {
         showToast(result.message || 'Malipo yamehaririwa');
         bootstrap.Modal.getInstance(document.getElementById('editPurchasePaymentModal'))?.hide();
-        await openPurchaseReceipts(purchaseId);
-        await loadPurchases();
-        if (document.getElementById('page-supplier-statement')?.classList.contains('active')
-            && currentSupplierStatementId) {
-            await loadSupplierStatement(
-                currentSupplierStatementId,
-                currentSupplierStatementPreset || 'month'
-            );
-        }
-        if (document.getElementById('page-dashboard')?.classList.contains('active')
-            && currentUser?.role === 'super_admin') {
-            await loadSuperAdminDashboard();
-        }
+        await refreshAfterPurchasePaymentChange(purchaseId);
     } else {
         showToast(result.message || 'Hariri imeshindikana', 'danger');
+    }
+}
+
+async function refreshAfterPurchasePaymentChange(purchaseId) {
+    if (purchaseId && document.getElementById('purchaseReceiptsModal')?.classList.contains('show')) {
+        await openPurchaseReceipts(purchaseId);
+    }
+    await loadPurchases();
+    if (document.getElementById('page-supplier-statement')?.classList.contains('active')
+        && currentSupplierStatementId) {
+        await loadSupplierStatement(
+            currentSupplierStatementId,
+            currentSupplierStatementPreset || 'month'
+        );
+    }
+    if (document.getElementById('page-dashboard')?.classList.contains('active')
+        && currentUser?.role === 'super_admin') {
+        await loadSuperAdminDashboard();
+    }
+    if (document.getElementById('page-suppliers')?.classList.contains('active')) {
+        await loadSuppliers();
+    }
+}
+
+async function deletePurchasePayment(purchaseId, paymentId) {
+    if (!purchaseId || !paymentId) return;
+    if (!confirm('Una uhakika unataka kufuta malipo haya? Deni la msambazaji litarudi.')) {
+        return;
+    }
+    const result = await api(`/api/purchases/${purchaseId}/payments/${paymentId}`, {
+        method: 'DELETE',
+    });
+    if (result.success) {
+        showToast(result.message || 'Malipo yamefutwa');
+        await refreshAfterPurchasePaymentChange(purchaseId);
+    } else {
+        showToast(result.message || 'Kufuta kumeshindikana', 'danger');
     }
 }
 
@@ -5892,7 +5921,8 @@ async function loadSupplierStatement(supplierId, preset = 'month', from, to) {
                         ? `<a class="btn btn-sm btn-outline-secondary" href="${escapeHtml(row.receipt_url)}" target="_blank" title="Risiti"><i class="bi bi-receipt"></i></a>`
                         : ''}
                     ${row.payment_id && row.purchase_id
-                        ? `<button type="button" class="btn btn-sm btn-outline-primary" title="Hariri malipo" onclick="openEditPurchasePaymentFromStatement('${row.purchase_id}','${row.payment_id}')"><i class="bi bi-pencil"></i></button>`
+                        ? `<button type="button" class="btn btn-sm btn-outline-primary" title="Hariri malipo" onclick="openEditPurchasePaymentFromStatement('${row.purchase_id}','${row.payment_id}')"><i class="bi bi-pencil"></i></button>
+                           <button type="button" class="btn btn-sm btn-outline-danger" title="Futa malipo" onclick="deletePurchasePayment('${row.purchase_id}','${row.payment_id}')"><i class="bi bi-trash"></i></button>`
                         : ''}
                 </td>
             </tr>`;
