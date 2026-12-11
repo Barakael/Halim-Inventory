@@ -455,13 +455,23 @@ try {
 app.use('/vendor/bootstrap', express.static(path.join(__dirname, 'node_modules/bootstrap/dist')));
 app.use('/vendor/bootstrap-icons', express.static(path.join(__dirname, 'node_modules/bootstrap-icons/font')));
 
+function homePathForRole(role) {
+    const r = String(role || '').trim().toLowerCase();
+    if (r === 'admin') return '/sales';
+    if (r === 'storekeeper') return '/stock';
+    if (r === 'reception') return '/pos';
+    if (r === 'store_viewer') return '/store-orders';
+    if (r === 'supervisor') return '/mill-manunuzi';
+    return '/dashboard';
+}
+
 // Serve main pages
 app.get('/', (req, res) => {
     const canUseApp = req.session?.user && (
         !laravelSotEnabled() || req.session.laravelToken
     ) && !sessionExpiryReason(req.session);
     if (canUseApp) {
-        return res.redirect('/dashboard');
+        return res.redirect(homePathForRole(req.session.user.role));
     }
     res.redirect('/login');
 });
@@ -472,7 +482,7 @@ app.get('/login', (req, res) => {
         !laravelSotEnabled() || req.session.laravelToken
     ) && !sessionExpiryReason(req.session);
     if (canUseApp) {
-        return res.redirect('/dashboard');
+        return res.redirect(homePathForRole(req.session.user.role));
     }
     if (req.session?.user && !canUseApp) {
         // Clear half-dead sessions so the login form stays put

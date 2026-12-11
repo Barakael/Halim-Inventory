@@ -255,7 +255,14 @@
                     `;
                     // Use replace to prevent back button issues
                     setTimeout(() => {
-                        window.location.replace('/dashboard');
+                        const role = data.user && data.user.role;
+                        let dest = '/dashboard';
+                        if (role === 'admin') dest = '/sales';
+                        else if (role === 'storekeeper') dest = '/stock';
+                        else if (role === 'reception') dest = '/pos';
+                        else if (role === 'store_viewer') dest = '/store-orders';
+                        else if (role === 'supervisor') dest = '/mill-manunuzi';
+                        window.location.replace(dest);
                     }, 800);
                 } else {
                     alertContainer.innerHTML = `

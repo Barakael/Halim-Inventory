@@ -379,11 +379,7 @@ function applyRolePermissions() {
         }
     }
 
-    // Storekeeper and reception don't use the dashboard — hide the link
-    const dashboardMenuItem = document.querySelector('a[data-page="dashboard"]');
-    if (dashboardMenuItem && (role === 'storekeeper' || role === 'reception')) {
-        dashboardMenuItem.style.display = 'none';
-    }
+    // Dashboard / Ripoti: super_admin only (admin lands on Mauzo)
     
     // Supervisor (msimamizi mashineni): mill sidebar pages only — no shop Wateja / shop Madeni
     if (role === 'supervisor') {
@@ -455,6 +451,11 @@ function initPageFromUrl() {
         if (!allowedPages.includes(page) || page === 'dashboard' || page === '') {
             page = 'store-orders';
         }
+    }
+
+    // Admin: Mauzo is the landing page (no Dashboard / Ripoti)
+    if (currentUser && currentUser.role === 'admin') {
+        if (page === 'dashboard' || page === 'reports' || page === '') page = 'sales';
     }
 
     // Storekeeper and reception don't have a dashboard — redirect to their main page
@@ -539,6 +540,12 @@ function navigateTo(page, updateUrl = true) {
             showToast('Huna ruhusa ya kuona ukurasa huu. Unaweza kuona tu "Agizo za Stoo" na "Mwongozo"', 'warning');
             return;
         }
+    }
+
+    // Admin cannot open Dashboard or Ripoti — Mauzo is home
+    if (currentUser && currentUser.role === 'admin' && (page === 'dashboard' || page === 'reports')) {
+        navigateTo('sales', true);
+        return;
     }
     
     // Show active page section
@@ -1022,10 +1029,14 @@ async function loadSuperAdminDashboard() {
 }
 
 async function loadDashboard() {
-    // Only admin and cashier can see dashboard
     const role = currentUser && currentUser.role;
     if (role === 'super_admin') {
         await loadSuperAdminDashboard();
+        return;
+    }
+    // Admin lands on Mauzo instead of the old shop dashboard
+    if (role === 'admin') {
+        navigateTo('sales', true);
         return;
     }
     showStandardDashboard();
