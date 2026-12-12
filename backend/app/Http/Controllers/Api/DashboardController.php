@@ -15,8 +15,6 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-// Carbon kept for type-hints on realizedProfitBreakdown bounds.
-
 class DashboardController extends Controller
 {
     /**
