@@ -259,7 +259,7 @@
                         let dest = '/dashboard';
                         if (role === 'admin') dest = '/sales';
                         else if (role === 'storekeeper') dest = '/stock';
-                        else if (role === 'reception') dest = '/pos';
+                        else if (role === 'reception' || role === 'cashier' || role === 'cashier_2') dest = '/pos';
                         else if (role === 'store_viewer') dest = '/store-orders';
                         else if (role === 'supervisor') dest = '/mill-manunuzi';
                         window.location.replace(dest);

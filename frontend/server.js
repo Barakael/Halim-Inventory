@@ -459,7 +459,7 @@ function homePathForRole(role) {
     const r = String(role || '').trim().toLowerCase();
     if (r === 'admin') return '/sales';
     if (r === 'storekeeper') return '/stock';
-    if (r === 'reception') return '/pos';
+    if (r === 'reception' || r === 'cashier' || r === 'cashier_2') return '/pos';
     if (r === 'store_viewer') return '/store-orders';
     if (r === 'supervisor') return '/mill-manunuzi';
     return '/dashboard';
@@ -552,7 +552,29 @@ function applyLoginLimit(req, username) {
 }
 
 // MySQL SoT: register Laravel proxy routes FIRST (Express first-match wins over JSON handlers below)
-mountLaravelSot(app, { isAuthenticated, hasRole });
+mountLaravelSot(app, {
+    isAuthenticated,
+    hasRole,
+    readExpenses: () => readDB(dbFiles.expenses),
+});
+
+// Server clock for clients (EAT). Available even if Laravel SoT is off.
+app.get('/api/server-time', isAuthenticated, (req, res) => {
+    const {
+        eatNowParts,
+        BUSINESS_TZ,
+    } = require('./lib/laravel-sot');
+    const { businessDate, nowEat, nowUtc } = eatNowParts();
+    return res.json({
+        success: true,
+        data: {
+            timezone: BUSINESS_TZ || 'Africa/Dar_es_Salaam',
+            business_date: businessDate,
+            now_eat: nowEat,
+            now_utc: nowUtc,
+        },
+    });
+});
 if (laravelSotEnabled()) {
     console.log('📦 Web dashboard using Laravel MySQL as single source of truth');
 }
@@ -1065,7 +1087,7 @@ app.delete('/api/stock/:id', isAuthenticated, hasRole('admin', 'storekeeper'), (
     res.json({ success: true, message: 'Stock imefutwa' });
 });
 
-app.post('/api/stock/out', isAuthenticated, hasRole('admin', 'storekeeper', 'cashier'), (req, res) => {
+app.post('/api/stock/out', isAuthenticated, hasRole('admin', 'storekeeper', 'cashier', 'cashier_2'), (req, res) => {
     const { productId, quantity, branchId, reason, notes } = req.body;
     const stock = readDB(dbFiles.stock);
     const products = readDB(dbFiles.products);
@@ -1832,7 +1854,7 @@ app.get('/api/sales', isAuthenticated, (req, res) => {
     }
     
     // Role-based filtering
-    if (req.session.user.role === 'cashier') {
+    if (req.session.user.role === 'cashier' || req.session.user.role === 'cashier_2') {
         // Cashier should see all sales in their branch (not just ones they created)
         // This includes orders created by reception that they verified, and all completed orders
         sales = sales.filter(s => s.branchId === req.session.user.branchId);
@@ -1867,7 +1889,7 @@ app.get('/api/sales', isAuthenticated, (req, res) => {
     res.json({ success: true, data: enrichedSales });
 });
 
-app.post('/api/sales', isAuthenticated, hasRole('admin', 'cashier', 'reception'), (req, res) => {
+app.post('/api/sales', isAuthenticated, hasRole('admin', 'cashier', 'cashier_2', 'reception'), (req, res) => {
     const { items, customerId, saleType, paymentMethod, discount, notes, branchId, isCredit, dueDate, creditRequest } = req.body;
     const sales = readDB(dbFiles.sales);
     const stock = readDB(dbFiles.stock);
@@ -2254,7 +2276,7 @@ ${sale.isCredit ? '<div class="credit-warning">⚠ MAUZO YA MKOPO</div>' : ''}
 });
 
 // API: Credit Sales & Payments
-app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper', 'super_admin'), (req, res) => {
+app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'cashier_2', 'storekeeper', 'super_admin'), (req, res) => {
     const creditSales = readDB(dbFiles.creditSales);
     const customers = readDB(dbFiles.customers);
     const sales = readDB(dbFiles.sales);
@@ -2273,7 +2295,7 @@ app.get('/api/credit-sales', isAuthenticated, hasRole('admin', 'cashier', 'store
     res.json({ success: true, data: enriched });
 });
 
-app.post('/api/credit-sales/:id/pay', isAuthenticated, hasRole('admin', 'cashier', 'storekeeper', 'super_admin'), (req, res) => {
+app.post('/api/credit-sales/:id/pay', isAuthenticated, hasRole('admin', 'cashier', 'cashier_2', 'storekeeper', 'super_admin'), (req, res) => {
     const { id } = req.params;
     const { amount, paymentMethod, reference } = req.body;
     
@@ -2319,7 +2341,7 @@ app.post('/api/credit-sales/:id/pay', isAuthenticated, hasRole('admin', 'cashier
 });
 
 // API: Verify order (Cashier verifies reception orders)
-app.post('/api/sales/:id/verify', isAuthenticated, hasRole('admin', 'cashier'), (req, res) => {
+app.post('/api/sales/:id/verify', isAuthenticated, hasRole('admin', 'cashier', 'cashier_2'), (req, res) => {
     const { id } = req.params;
     const { paymentMethod, isCredit, dueDate } = req.body;
     const sales = readDB(dbFiles.sales);
@@ -2415,7 +2437,7 @@ app.post('/api/sales/:id/complete', isAuthenticated, hasRole('admin', 'store_vie
 });
 
 // API: Get pending orders (for cashier)
-app.get('/api/sales/pending', isAuthenticated, hasRole('admin', 'cashier'), (req, res) => {
+app.get('/api/sales/pending', isAuthenticated, hasRole('admin', 'cashier', 'cashier_2'), (req, res) => {
     let sales = readDB(dbFiles.sales);
     const users = readDB(dbFiles.users);
     const customers = readDB(dbFiles.customers);
@@ -2424,7 +2446,7 @@ app.get('/api/sales/pending', isAuthenticated, hasRole('admin', 'cashier'), (req
     sales = sales.filter(s => s.status === 'pending_verification');
     
     // Filter by branch if cashier
-    if (req.session.user.role === 'cashier') {
+    if (req.session.user.role === 'cashier' || req.session.user.role === 'cashier_2') {
         sales = sales.filter(s => s.branchId === req.session.user.branchId);
     }
     
@@ -2486,7 +2508,7 @@ app.get('/api/sales/ongoing', isAuthenticated, (req, res) => {
     if (role === 'reception') {
         // Reception sees only their own orders
         sales = sales.filter(s => s.createdBy === req.session.user.id);
-    } else if (role === 'cashier') {
+    } else if (role === 'cashier' || role === 'cashier_2') {
         // Cashier sees pending and verified orders (their branch)
         sales = sales.filter(s => 
             (s.status === 'pending_verification' || s.status === 'verified') &&
@@ -2539,7 +2561,7 @@ app.get('/api/expenses', isAuthenticated, (req, res) => {
     res.json({ success: true, data: expenses });
 });
 
-app.post('/api/expenses', isAuthenticated, hasRole('admin'), (req, res) => {
+app.post('/api/expenses', isAuthenticated, hasRole('admin', 'cashier_2'), (req, res) => {
     const { category, description, amount, date, paymentMethod, reference, branchId } = req.body;
     const expenses = readDB(dbFiles.expenses);
     
@@ -2564,7 +2586,7 @@ app.post('/api/expenses', isAuthenticated, hasRole('admin'), (req, res) => {
     res.json({ success: true, message: 'Matumizi yameongezwa', data: newExpense });
 });
 
-app.put('/api/expenses/:id', isAuthenticated, hasRole('admin'), (req, res) => {
+app.put('/api/expenses/:id', isAuthenticated, hasRole('admin', 'cashier_2'), (req, res) => {
     const { id } = req.params;
     const updates = req.body;
     const expenses = readDB(dbFiles.expenses);
@@ -2585,7 +2607,7 @@ app.put('/api/expenses/:id', isAuthenticated, hasRole('admin'), (req, res) => {
     res.json({ success: true, message: 'Matumizi yameboreshwa' });
 });
 
-app.delete('/api/expenses/:id', isAuthenticated, hasRole('admin'), (req, res) => {
+app.delete('/api/expenses/:id', isAuthenticated, hasRole('admin', 'cashier_2'), (req, res) => {
     const { id } = req.params;
     let expenses = readDB(dbFiles.expenses);
     
@@ -2883,7 +2905,7 @@ app.get('/api/dashboard/stats', isAuthenticated, (req, res) => {
     
     // Filter sales based on role
     let filteredSales = sales;
-    if (req.session.user.role === 'cashier') {
+    if (req.session.user.role === 'cashier' || req.session.user.role === 'cashier_2') {
         filteredSales = sales.filter(s => s.createdBy === req.session.user.id);
     }
     

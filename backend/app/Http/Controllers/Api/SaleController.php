@@ -75,7 +75,7 @@ class SaleController extends Controller
 
     private function isCashierRole(?string $role): bool
     {
-        return strtolower(trim((string) $role)) === 'cashier';
+        return in_array(strtolower(trim((string) $role)), ['cashier', 'cashier_2'], true);
     }
 
     public function store(Request $request)

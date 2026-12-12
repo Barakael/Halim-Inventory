@@ -125,7 +125,8 @@ class DashboardController extends Controller
         $todayLocal = BusinessTime::today();
         [$todayStartUtc, $todayEndUtc] = BusinessTime::dayRange($todayLocal);
         $nowUtc = BusinessTime::now()->utc();
-        $cashierId = strtolower(trim((string) $user->role)) === 'cashier'
+        $role = strtolower(trim((string) $user->role));
+        $cashierId = in_array($role, ['cashier', 'cashier_2'], true)
             ? $user->id
             : null;
 

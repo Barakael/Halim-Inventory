@@ -109,6 +109,26 @@ class _SuperAdminDashboardPageState extends State<SuperAdminDashboardPage> {
                     ),
                     const SizedBox(height: 8),
                     _Stat(
+                      label: 'Matumizi leo',
+                      value: CurrencyFormatter.format(
+                        (sales['matumizi'] as num?) ??
+                            (_data['matumizi_today'] as num?) ??
+                            0,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _Stat(
+                      label: 'Faida hali',
+                      value: CurrencyFormatter.format(
+                        (sales['profit_halisi'] as num?) ??
+                            (_data['profit_halisi'] as num?) ??
+                            (((sales['profit'] as num?) ?? 0) -
+                                ((sales['matumizi'] as num?) ?? 0)),
+                      ),
+                      detail: 'Faida − Matumizi',
+                    ),
+                    const SizedBox(height: 8),
+                    _Stat(
                       label: 'Faida wiki',
                       value: CurrencyFormatter.format(
                         (_data['week_profit'] as num?) ?? 0,

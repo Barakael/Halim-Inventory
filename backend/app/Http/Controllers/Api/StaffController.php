@@ -15,9 +15,9 @@ class StaffController extends Controller
     {
         // Shop-scoped list. Super admin sees supervisor/super_admin rows too;
         // shop admin does not (those accounts are managed only by super admin).
-        $roles = ['cashier', 'storekeeper', 'owner', 'admin', 'super_admin', 'supervisor'];
+        $roles = ['cashier', 'cashier_2', 'storekeeper', 'owner', 'admin', 'super_admin', 'supervisor'];
         if (! $this->actorIsSuperAdmin($request)) {
-            $roles = ['cashier', 'storekeeper', 'owner', 'admin'];
+            $roles = ['cashier', 'cashier_2', 'storekeeper', 'owner', 'admin'];
         }
 
         $staff = User::where('shop_id', $request->user()->shop_id)

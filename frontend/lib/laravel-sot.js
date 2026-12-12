@@ -598,11 +598,56 @@ async function proxyJson(req, res, {
     }
 }
 
+const BUSINESS_TZ = 'Africa/Dar_es_Salaam';
+
+function eatBusinessDate(date = new Date()) {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: BUSINESS_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(date instanceof Date ? date : new Date(date));
+}
+
+function eatNowParts(date = new Date()) {
+    const d = date instanceof Date ? date : new Date(date);
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: BUSINESS_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(d).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value]));
+    const businessDate = `${parts.year}-${parts.month}-${parts.day}`;
+    const nowEat = `${businessDate} ${parts.hour}:${parts.minute}:${parts.second}`;
+    return { businessDate, nowEat, nowUtc: d.toISOString() };
+}
+
+function sumExpensesForBusinessDate(expenses, businessDate) {
+    const list = Array.isArray(expenses) ? expenses : [];
+    let total = 0;
+    for (const e of list) {
+        const raw = e?.date || e?.createdAt || e?.created_at;
+        if (!raw) continue;
+        try {
+            if (eatBusinessDate(new Date(raw)) !== businessDate) continue;
+        } catch {
+            continue;
+        }
+        total += Number(e.amount) || 0;
+    }
+    return Math.round(total * 100) / 100;
+}
+
 /**
  * @param {import('express').Express} app
- * @param {{ isAuthenticated: Function, hasRole: Function }} deps
+ * @param {{ isAuthenticated: Function, hasRole: Function, readExpenses?: Function }} deps
  */
-function mountLaravelSot(app, { isAuthenticated, hasRole }) {
+function mountLaravelSot(app, { isAuthenticated, hasRole, readExpenses }) {
     if (!enabled()) {
         console.log('[laravel-sot] disabled (set LARAVEL_URL / unset LARAVEL_SOT=0)');
         return;
@@ -968,7 +1013,27 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
             if (!ok) {
                 return res.status(status).json({ success: false, message: json?.message || 'Failed' });
             }
-            return res.json({ success: true, data: json?.data || json });
+            const data = json?.data || json || {};
+            const salesToday = data.sales_today && typeof data.sales_today === 'object'
+                ? { ...data.sales_today }
+                : {};
+            const businessDate = data.business_date || eatBusinessDate();
+            let matumizi = 0;
+            try {
+                const expenses = typeof readExpenses === 'function' ? readExpenses() : [];
+                matumizi = sumExpensesForBusinessDate(expenses, businessDate);
+            } catch (e) {
+                console.error('dashboard/super matumizi sum', e.message);
+            }
+            const profit = Number(salesToday.profit) || 0;
+            salesToday.matumizi = matumizi;
+            salesToday.profit_halisi = Math.round((profit - matumizi) * 100) / 100;
+            data.sales_today = salesToday;
+            data.matumizi_today = matumizi;
+            data.profit_halisi = salesToday.profit_halisi;
+            data.business_date = businessDate;
+            data.business_timezone = data.business_timezone || BUSINESS_TZ;
+            return res.json({ success: true, data });
         } catch (err) {
             return res.status(502).json({ success: false, message: err.message });
         }
@@ -1038,7 +1103,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     });
 
     // Madeni — Laravel customer_debts
-    const creditRoles = ['admin', 'cashier', 'storekeeper', 'super_admin', 'owner'];
+    const creditRoles = ['admin', 'cashier', 'cashier_2', 'storekeeper', 'super_admin', 'owner'];
     app.get('/api/credit-sales', isAuthenticated, hasRole(...creditRoles), (req, res) => {
         const q = new URLSearchParams();
         if (req.query.status) q.set('status', req.query.status);
@@ -1318,7 +1383,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
         }
     );
 
-    app.get('/api/debts/statement', isAuthenticated, hasRole('admin', 'super_admin', 'cashier'), async (req, res) => {
+    app.get('/api/debts/statement', isAuthenticated, hasRole('admin', 'super_admin', 'cashier', 'cashier_2'), async (req, res) => {
         const token = requireLaravelToken(req, res);
         if (!token) return;
         try {
@@ -1626,7 +1691,7 @@ function mountLaravelSot(app, { isAuthenticated, hasRole }) {
     app.delete('/api/categories/:id', isAuthenticated, hasRole('admin'), (req, res) =>
         proxyJson(req, res, { path: `/categories/${req.params.id}`, method: 'DELETE' }));
 
-    app.post('/api/sales', isAuthenticated, hasRole('admin', 'cashier', 'reception'), async (req, res) => {
+    app.post('/api/sales', isAuthenticated, hasRole('admin', 'cashier', 'cashier_2', 'reception'), async (req, res) => {
         const b = req.body || {};
         const saleType = b.saleType || b.sale_type || null;
         const items = (b.items || []).map((it) => ({
@@ -2052,4 +2117,7 @@ module.exports = {
     adaptSale,
     adaptSettings,
     renderSaleReceiptHtml,
+    eatBusinessDate,
+    eatNowParts,
+    BUSINESS_TZ,
 };

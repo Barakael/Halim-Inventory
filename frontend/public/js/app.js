@@ -39,6 +39,16 @@ const STOCK_PAGE_LIMIT = 10;
 const CATEGORIES_PAGE_LIMIT = 10;
 const CUSTOMERS_PAGE_LIMIT = 10;
 
+/** Server clock (EAT) — do not trust the PC for “leo” / date filters. */
+const BUSINESS_TZ = 'Africa/Dar_es_Salaam';
+let serverTimeCache = {
+    timezone: BUSINESS_TZ,
+    business_date: null,
+    now_eat: null,
+    now_utc: null,
+    fetchedAtMs: 0,
+};
+
 // Pagination callback registry — avoids embedding function source in onclick attributes
 const _paginationCallbacks = {};
 
@@ -207,23 +217,71 @@ function formatCurrencyShort(amount) {
     return String(amount);
 }
 
-// Format date
+function parseApiDate(date) {
+    if (!date) return null;
+    if (date instanceof Date) return Number.isNaN(date.getTime()) ? null : date;
+    const d = new Date(date);
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
+// Format date in Africa/Dar_es_Salaam (independent of PC timezone)
 function formatDate(date) {
-    return new Date(date).toLocaleDateString('sw-TZ', {
+    const d = parseApiDate(date);
+    if (!d) return '—';
+    return d.toLocaleDateString('sw-TZ', {
+        timeZone: BUSINESS_TZ,
         day: '2-digit',
         month: '2-digit',
-        year: 'numeric'
+        year: 'numeric',
     });
 }
 
 function formatDateTime(date) {
-    return new Date(date).toLocaleString('sw-TZ', {
+    const d = parseApiDate(date);
+    if (!d) return '—';
+    return d.toLocaleString('sw-TZ', {
+        timeZone: BUSINESS_TZ,
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
+        hour12: false,
     });
+}
+
+async function syncServerTime(force = false) {
+    const age = Date.now() - (serverTimeCache.fetchedAtMs || 0);
+    if (!force && serverTimeCache.business_date && age < 60_000) {
+        return serverTimeCache;
+    }
+    try {
+        const result = await api('/api/server-time');
+        const data = result?.data || result;
+        if (result?.success !== false && data?.business_date) {
+            serverTimeCache = {
+                timezone: data.timezone || BUSINESS_TZ,
+                business_date: data.business_date,
+                now_eat: data.now_eat || null,
+                now_utc: data.now_utc || null,
+                fetchedAtMs: Date.now(),
+            };
+        }
+    } catch (e) {
+        console.error('syncServerTime', e);
+    }
+    return serverTimeCache;
+}
+
+function businessTodayYmd() {
+    if (serverTimeCache.business_date) return serverTimeCache.business_date;
+    // Fallback only if server-time not loaded yet
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: BUSINESS_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date());
 }
 
 // Initialize application
@@ -251,6 +309,8 @@ async function initApp() {
         
         currentUser = authResult.user;
         console.log('User authenticated:', currentUser);
+
+        try { await syncServerTime(true); } catch (e) { console.error('syncServerTime', e); }
         
         updateUserUI();
         setupNavigation();
@@ -279,9 +339,14 @@ async function initApp() {
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
                 ensureSessionOrLogin();
+                syncServerTime(true);
             }
         });
-        window.addEventListener('focus', () => { ensureSessionOrLogin(); });
+        window.addEventListener('focus', () => {
+            ensureSessionOrLogin();
+            syncServerTime(true);
+        });
+        setInterval(() => { syncServerTime(true); }, 5 * 60 * 1000);
         
         console.log('App initialized successfully');
     } catch (error) {
@@ -306,7 +371,8 @@ function updateUserUI() {
             admin: 'Admin',
             supervisor: 'Msimamizi',
             super_admin: 'Super Admin',
-            cashier: 'Karani', 
+            cashier: 'Karani',
+            cashier_2: 'Karani 2',
             storekeeper: 'Mhifadhi Stoo',
             reception: 'Reception',
             store_viewer: 'Mwangaliaji Stoo'
@@ -463,6 +529,9 @@ function initPageFromUrl() {
         if (page === 'dashboard' || page === '') page = 'stock';
     }
     if (currentUser && currentUser.role === 'reception') {
+        if (page === 'dashboard' || page === '') page = 'pos';
+    }
+    if (currentUser && (currentUser.role === 'cashier' || currentUser.role === 'cashier_2')) {
         if (page === 'dashboard' || page === '') page = 'pos';
     }
     if (currentUser && currentUser.role === 'supervisor') {
@@ -926,6 +995,22 @@ function renderSuperAdminDashboard(data) {
                     <div class="kpi-sub">Jumla ${formatCurrency(sales.profit_jumla || 0)} · Rejareja ${formatCurrency(sales.profit_rejareja || 0)}</div>
                 </div>
             </div>
+            <div class="col-6 col-md-3" role="button" tabindex="0" onclick="navigateTo('expenses', true)" title="Fungua matumizi">
+                <div class="kpi-card kpi-blue">
+                    <div class="kpi-value">${formatCurrency(sales.matumizi ?? data.matumizi_today ?? 0)}</div>
+                    <div class="kpi-label">Matumizi leo</div>
+                    <div class="kpi-sub">bofya fungua</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="kpi-card kpi-blue">
+                    <div class="kpi-value">${formatCurrency(sales.profit_halisi ?? data.profit_halisi ?? ((Number(sales.profit) || 0) - (Number(sales.matumizi) || 0)))}</div>
+                    <div class="kpi-label">Faida hali</div>
+                    <div class="kpi-sub">Faida − Matumizi</div>
+                </div>
+            </div>
+        </div>
+        <div class="row g-2 g-md-3 mb-3 super-kpi-row">
             <div class="col-6 col-md-3" role="button" tabindex="0" onclick="navigateTo('suppliers', true)" title="Fungua wasambazaji">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(data.supplier_debt_total || 0)}</div>
@@ -2995,16 +3080,6 @@ async function deleteCustomer(id) {
 // =========================
 // SALES
 // =========================
-function businessTodayYmd() {
-    // Shop day in East Africa (matches Laravel BusinessTime)
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Africa/Dar_es_Salaam',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-    }).format(new Date());
-}
-
 function ensureSalesDateDefaults() {
     const startEl = document.getElementById('salesStartDate');
     const endEl = document.getElementById('salesEndDate');
@@ -3027,8 +3102,20 @@ function resetSalesFilters() {
     loadSales(1);
 }
 
+function ensureExpensesDateDefaults() {
+    const startEl = document.getElementById('expensesStartDate');
+    const endEl = document.getElementById('expensesEndDate');
+    if (!startEl || !endEl) return;
+    if (!startEl.value && !endEl.value) {
+        const today = businessTodayYmd();
+        startEl.value = today;
+        endEl.value = today;
+    }
+}
+
 async function loadSales(page = 1) {
     salesCurrentPage = page;
+    await syncServerTime();
     ensureSalesDateDefaults();
     const startDate = document.getElementById('salesStartDate')?.value;
     const endDate = document.getElementById('salesEndDate')?.value;
@@ -3452,6 +3539,8 @@ async function submitEditDebtPayment() {
 // EXPENSES
 // =========================
 async function loadExpenses() {
+    await syncServerTime();
+    ensureExpensesDateDefaults();
     const startDate = document.getElementById('expensesStartDate')?.value;
     const endDate = document.getElementById('expensesEndDate')?.value;
     
@@ -3664,6 +3753,7 @@ function renderUsersTableWithData(users) {
         supervisor: 'Msimamizi',
         super_admin: 'Super Admin',
         cashier: 'Karani',
+        cashier_2: 'Karani 2',
         storekeeper: 'Mhifadhi Stoo',
         reception: 'Reception',
         store_viewer: 'Mwangaliaji Stoo'
@@ -7056,9 +7146,10 @@ async function loadRoleSpecificGuide() {
             `;
             break;
             
+        case 'cashier_2':
         case 'cashier':
             guideHTML = `
-                <h4 class="text-primary mb-4"><i class="bi bi-cash-stack me-2"></i>Mwongozo kwa Cashier</h4>
+                <h4 class="text-primary mb-4"><i class="bi bi-cash-stack me-2"></i>Mwongozo kwa ${role === 'cashier_2' ? 'Karani 2' : 'Cashier'}</h4>
                 
                 <h5>🛒 1. Kufanya Mauzo (Point of Sale):</h5>
                 <ol>
@@ -7111,6 +7202,15 @@ async function loadRoleSpecificGuide() {
                     <li>Weka kiasi na chagua njia ya malipo</li>
                 </ol>
             `;
+            if (role === 'cashier_2') {
+                guideHTML += `
+                <h5 class="mt-4">💸 5. Matumizi:</h5>
+                <ol>
+                    <li>Nenda <strong>Matumizi</strong></li>
+                    <li>Andika matumizi ya siku (kiasi, kategoria, maelezo)</li>
+                    <li>Matumizi haya yanaonekana kwenye dashboard ya Super Admin kama sehemu ya <strong>Faida hali</strong> (Faida − Matumizi)</li>
+                </ol>`;
+            }
             break;
             
         case 'reception':
