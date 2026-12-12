@@ -9,10 +9,13 @@ use App\Models\Purchase;
 use App\Models\PurchasePayment;
 use App\Models\Sale;
 use App\Models\Supplier;
+use App\Support\BusinessTime;
 use App\Support\ShopRole;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+
+// Carbon kept for type-hints on realizedProfitBreakdown bounds.
 
 class DashboardController extends Controller
 {
@@ -121,7 +124,9 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $shopId = $user->shop_id;
-        $today = Carbon::today();
+        $todayLocal = BusinessTime::today();
+        [$todayStartUtc, $todayEndUtc] = BusinessTime::dayRange($todayLocal);
+        $nowUtc = BusinessTime::now()->utc();
         $cashierId = strtolower(trim((string) $user->role)) === 'cashier'
             ? $user->id
             : null;
@@ -136,20 +141,23 @@ class DashboardController extends Controller
         };
 
         $todaySales = $salesQuery()
-            ->whereDate('created_at', $today)
+            ->where('created_at', '>=', $todayStartUtc)
+            ->where('created_at', '<=', $todayEndUtc)
             ->get(['total']);
 
-        $monthStart = Carbon::now()->startOfMonth();
-        $weekStart = Carbon::now()->startOfWeek();
+        $monthStartUtc = $todayLocal->copy()->startOfMonth()->utc();
+        $weekStartUtc = $todayLocal->copy()->startOfWeek()->utc();
 
         $products = Product::forShop($shopId)->get(['stock', 'low_stock_threshold']);
         $lowStock = $products->filter(fn ($p) => (int) $p->stock <= (int) $p->low_stock_threshold)->count();
 
         $weekly = [];
         for ($i = 6; $i >= 0; $i--) {
-            $day = Carbon::today()->subDays($i);
+            $day = $todayLocal->copy()->subDays($i);
+            [$dayStart, $dayEnd] = BusinessTime::dayRange($day);
             $row = $salesQuery()
-                ->whereDate('created_at', $day)
+                ->where('created_at', '>=', $dayStart)
+                ->where('created_at', '<=', $dayEnd)
                 ->selectRaw('COUNT(*) as transactions, COALESCE(SUM(total),0) as total')
                 ->first();
             $weekly[] = [
@@ -160,21 +168,24 @@ class DashboardController extends Controller
         }
 
         $monthSalesAgg = $salesQuery()
-            ->where('created_at', '>=', $monthStart)
+            ->where('created_at', '>=', $monthStartUtc)
+            ->where('created_at', '<=', $nowUtc)
             ->selectRaw('COUNT(*) as transactions, COALESCE(SUM(total),0) as total')
             ->first();
 
         return response()->json([
             'today_transactions' => $todaySales->count(),
             'today_total' => round((float) $todaySales->sum('total'), 2),
-            'today_profit' => $this->realizedProfit($shopId, $today->copy()->startOfDay(), null, $cashierId),
-            'week_profit' => $this->realizedProfit($shopId, $weekStart, null, $cashierId),
-            'month_profit' => $this->realizedProfit($shopId, $monthStart, null, $cashierId),
+            'today_profit' => $this->realizedProfit($shopId, $todayStartUtc, $nowUtc, $cashierId),
+            'week_profit' => $this->realizedProfit($shopId, $weekStartUtc, $nowUtc, $cashierId),
+            'month_profit' => $this->realizedProfit($shopId, $monthStartUtc, $nowUtc, $cashierId),
             'month_total' => round((float) ($monthSalesAgg->total ?? 0), 2),
             'month_transactions' => (int) ($monthSalesAgg->transactions ?? 0),
             'total_products' => $products->count(),
             'low_stock_count' => $lowStock,
             'weekly_sales' => $weekly,
+            'business_timezone' => BusinessTime::TIMEZONE,
+            'business_date' => $todayLocal->toDateString(),
         ]);
     }
 
@@ -186,10 +197,15 @@ class DashboardController extends Controller
         }
 
         $shopId = $user->shop_id;
-        $today = Carbon::today();
+        $todayLocal = BusinessTime::today();
+        [$todayStartUtc, $todayEndUtc] = BusinessTime::dayRange($todayLocal);
+        $nowUtc = BusinessTime::now()->utc();
+        $weekStartUtc = $todayLocal->copy()->startOfWeek()->utc();
+        $monthStartUtc = $todayLocal->copy()->startOfMonth()->utc();
 
         $todaySales = Sale::forShop($shopId)
-            ->whereDate('created_at', $today)
+            ->where('created_at', '>=', $todayStartUtc)
+            ->where('created_at', '<=', $todayEndUtc)
             ->get(['payment_method', 'total']);
 
         $paymentSplit = [];
@@ -201,9 +217,9 @@ class DashboardController extends Controller
             $paymentSplit[$method] = round(($paymentSplit[$method] ?? 0) + (float) $sale->total, 2);
         }
 
-        $todayProfit = $this->realizedProfitBreakdown($shopId, $today->copy()->startOfDay());
-        $weekProfit = $this->realizedProfitBreakdown($shopId, $today->copy()->startOfWeek());
-        $monthProfit = $this->realizedProfitBreakdown($shopId, $today->copy()->startOfMonth());
+        $todayProfit = $this->realizedProfitBreakdown($shopId, $todayStartUtc, $nowUtc);
+        $weekProfit = $this->realizedProfitBreakdown($shopId, $weekStartUtc, $nowUtc);
+        $monthProfit = $this->realizedProfitBreakdown($shopId, $monthStartUtc, $nowUtc);
 
         $purchaseAgg = Purchase::forShop($shopId)
             ->where('status', '!=', 'cancelled')
@@ -220,7 +236,8 @@ class DashboardController extends Controller
         $todayPurchaseAgg = Purchase::forShop($shopId)
             ->where('status', '!=', 'cancelled')
             ->whereNotNull('supplier_id')
-            ->whereDate('purchased_at', $today)
+            ->where('purchased_at', '>=', $todayStartUtc->toDateTimeString())
+            ->where('purchased_at', '<=', $todayEndUtc->toDateTimeString())
             ->select(
                 'supplier_id',
                 DB::raw('COUNT(*) as purchases_count'),
@@ -280,6 +297,8 @@ class DashboardController extends Controller
 
         return response()->json([
             'data' => [
+                'business_timezone' => BusinessTime::TIMEZONE,
+                'business_date' => $todayLocal->toDateString(),
                 'sales_today' => [
                     'count' => $todaySales->count(),
                     'total' => round((float) $todaySales->sum('total'), 2),

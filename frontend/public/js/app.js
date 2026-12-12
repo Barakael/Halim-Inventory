@@ -2984,8 +2984,41 @@ async function deleteCustomer(id) {
 // =========================
 // SALES
 // =========================
+function businessTodayYmd() {
+    // Shop day in East Africa (matches Laravel BusinessTime)
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Dar_es_Salaam',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date());
+}
+
+function ensureSalesDateDefaults() {
+    const startEl = document.getElementById('salesStartDate');
+    const endEl = document.getElementById('salesEndDate');
+    if (!startEl || !endEl) return;
+    if (!startEl.value && !endEl.value) {
+        const today = businessTodayYmd();
+        startEl.value = today;
+        endEl.value = today;
+    }
+}
+
+function resetSalesFilters() {
+    const today = businessTodayYmd();
+    const startEl = document.getElementById('salesStartDate');
+    const endEl = document.getElementById('salesEndDate');
+    const searchEl = document.getElementById('salesSearchInput');
+    if (startEl) startEl.value = today;
+    if (endEl) endEl.value = today;
+    if (searchEl) searchEl.value = '';
+    loadSales(1);
+}
+
 async function loadSales(page = 1) {
     salesCurrentPage = page;
+    ensureSalesDateDefaults();
     const startDate = document.getElementById('salesStartDate')?.value;
     const endDate = document.getElementById('salesEndDate')?.value;
     

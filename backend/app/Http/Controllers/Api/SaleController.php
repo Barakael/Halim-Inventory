@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockMovement;
+use App\Support\BusinessTime;
 use App\Support\CreditDays;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,14 +28,24 @@ class SaleController extends Controller
             $query->where('cashier_id', $user->id);
         }
 
+        // Date filters use Africa/Dar_es_Salaam calendar days (DB times are UTC).
         if ($request->filled('date')) {
-            $query->whereDate('created_at', $request->date);
+            [$start, $end] = BusinessTime::dayRange(BusinessTime::parseLocalDate((string) $request->date));
+            $query->where('created_at', '>=', $start)->where('created_at', '<=', $end);
         }
         if ($request->filled('from')) {
-            $query->whereDate('created_at', '>=', $request->from);
+            [$start] = BusinessTime::dayRange(BusinessTime::parseLocalDate((string) $request->from));
+            $query->where('created_at', '>=', $start);
         }
         if ($request->filled('to')) {
-            $query->whereDate('created_at', '<=', $request->to);
+            [, $end] = BusinessTime::dayRange(BusinessTime::parseLocalDate((string) $request->to));
+            $query->where('created_at', '<=', $end);
+        }
+
+        // Default Mauzo list to today so history does not look like "mauzo ya siku".
+        if (! $request->filled('date') && ! $request->filled('from') && ! $request->filled('to')) {
+            [$start, $end] = BusinessTime::dayRange();
+            $query->where('created_at', '>=', $start)->where('created_at', '<=', $end);
         }
 
         $limit = min(500, max(1, (int) $request->input('per_page', 200)));
