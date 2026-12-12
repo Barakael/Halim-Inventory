@@ -899,13 +899,24 @@ function renderSuperAdminDashboard(data) {
         </tr>
     `).join('') || '<tr><td colspan="3" class="text-muted text-center">Hakuna deni.</td></tr>';
 
+    const cashMauzo = Number(sales.payment_split?.cash || 0)
+        + Number(sales.payment_split?.card || 0)
+        + Number(sales.payment_split?.mobile || 0)
+        + Number(sales.payment_split?.mpesa || 0)
+        + Number(sales.payment_split?.mixx || 0)
+        + Number(sales.payment_split?.tigopesa || 0)
+        + Number(sales.payment_split?.airtel || 0);
+    const creditMauzo = Number(sales.payment_split?.credit || 0);
+    const businessDate = data.business_date ? ` · ${escHtml(data.business_date)}` : '';
+
     return `
         <div class="row g-2 g-md-3 mb-3 super-kpi-row">
             <div class="col-6 col-md-3">
                 <div class="kpi-card kpi-blue">
                     <div class="kpi-value">${formatCurrency(sales.total || 0)}</div>
                     <div class="kpi-label">Mauzo ya Leo</div>
-                    <div class="kpi-sub">${sales.count || 0} mauzo</div>
+                    <div class="kpi-sub">${sales.count || 0} mauzo${businessDate}</div>
+                    <div class="kpi-sub">Taslimu ${formatCurrency(cashMauzo)} · Mkopo ${formatCurrency(creditMauzo)}</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
